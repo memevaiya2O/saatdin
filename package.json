@@ -1,0 +1,17 @@
+{
+  "name": "saatdin-panel",
+  "version": "1.0.0",
+  "description": "SaatDin - ৭ দিনের টেম্পোরারি হোস্টিং প্যানেল (Laravel / PHP / Node / Next.js) — cloudflare-tunnel style public access",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/",
+    "prune": "node bin/prune.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT",
+  "private": false,
+  "dependencies": {}
+}

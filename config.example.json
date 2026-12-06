@@ -1,0 +1,19 @@
+{
+  "baseDomain": "example.com",
+  "panelHost": "panel.example.com",
+  "adminName": "admin",
+  "sitePattern": "{slug}.{base}",
+  "expiryDays": 7,
+  "portRange": [8100, 8999],
+  "listen": { "host": "127.0.0.1", "port": 3400 },
+  "publicEdit": true,
+  "sitesDir": "/var/saatdin/sites",
+  "nginxDir": "/var/saatdin/nginx",
+  "dataDir": "",
+  "dryRun": false,
+  "phpFpmUnit": "php8.3-fpm",
+  "db": {
+    "mysql": { "host": "127.0.0.1", "port": 3306, "user": "saatdin_admin", "password": "" },
+    "postgres": { "host": "127.0.0.1", "port": 5432, "user": "saatdin_admin", "password": "" }
+  }
+}
