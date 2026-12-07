@@ -118,15 +118,49 @@ function isRevoked(dataDir, payload) {
   } catch (_) { return false; }
 }
 
-/** Same-origin check for POST requests (CSRF protection) */
+/** Host as seen by the app, honoring reverse-proxy headers */
+function effectiveHost(req) {
+  const xfh = req.headers['x-forwarded-host'];
+  if (xfh) return String(xfh).split(',')[0].trim();
+  return String(req.headers.host || '');
+}
+
+/**
+ * True when the Host is a loopback/IP/container-internal name — i.e. a
+ * platform proxy (Altare, tunnels, dev previews) rewrote it, so it can no
+ * longer be compared with the browser's Origin. Admin POSTs stay safe:
+ * the session cookie is SameSite=Lax and is never sent cross-site.
+ */
+function isInternalHost(host) {
+  const hostname = String(host || '').split(',')[0].trim().split(':')[0].replace(/^\[|\]$/g, '');
+  if (!hostname) return true;
+  if (hostname === 'localhost') return true;
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(hostname)) return true; // literal IPv4
+  if (hostname === '::1') return true;
+  if (!hostname.includes('.')) return true; // container/short name (e.g. "saatdin-app")
+  return false;
+}
+
+/** Same-origin check for POST requests (CSRF protection, proxy-aware) */
 function sameOriginOk(req) {
+  const eff = effectiveHost(req);
+  const matches = (url) => {
+    try {
+      const u = new URL(url);
+      return u.host === eff || u.hostname === String(eff).split(':')[0].replace(/^\[|\]$/g, '');
+    } catch (_) { return false; }
+  };
+
   const origin = req.headers.origin;
-  if (!origin) {
-    const ref = req.headers.referer;
-    if (!ref) return true; // curl/manual
-    try { return new URL(ref).host === req.headers.host; } catch (_) { return false; }
+  if (origin) {
+    if (matches(origin)) return true;
+    // proxy rewrote Host to an internal address → cannot compare; rely on SameSite
+    return isInternalHost(eff);
   }
-  try { return new URL(origin).host === req.headers.host; } catch (_) { return false; }
+  const ref = req.headers.referer;
+  if (!ref) return true; // curl / manual clients
+  if (matches(ref)) return true;
+  return isInternalHost(eff);
 }
 
 module.exports = {
