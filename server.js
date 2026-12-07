@@ -3,12 +3,37 @@ const http = require('http');
 const crypto = require('crypto');
 const { load } = require('./src/config');
 const { createApp } = require('./src/router');
-const { loadAdmin, createAdmin } = require('./src/auth');
+const { loadAdmin, createAdmin, verifyPassword } = require('./src/auth');
 
-// First boot without an admin (e.g. fresh PaaS deploy): create one and
-// print the credentials to the logs so the operator can sign in.
+/**
+ * Admin account bootstrap, in priority order:
+ *  1. SAATDIN_ADMIN_USER / SAATDIN_ADMIN_PASS env vars → fixed credentials,
+ *     re-enforced on every boot (env is the source of truth).
+ *  2. admin already exists → keep it.
+ *  3. nothing → generate a random password and print it to the logs.
+ */
 function ensureAdminOnBoot(cfg) {
-  if (loadAdmin(cfg.dataDir)) return null;
+  const envUser = process.env.SAATDIN_ADMIN_USER || '';
+  const envPass = process.env.SAATDIN_ADMIN_PASS || '';
+  const existing = loadAdmin(cfg.dataDir);
+
+  if (envPass) {
+    const username = envUser || 'admin';
+    if (!existing) {
+      createAdmin(cfg.dataDir, username, envPass);
+      console.log(`✅ Admin created from environment: ${username}`);
+      return username;
+    }
+    if (existing.username !== username || !verifyPassword(existing, envPass)) {
+      createAdmin(cfg.dataDir, username, envPass);
+      console.log(`✅ Admin credentials updated from environment: ${username}`);
+      return username;
+    }
+    return existing.username; // already matches
+  }
+
+  if (existing) return existing.username;
+
   const pass = crypto.randomBytes(9).toString('base64url');
   createAdmin(cfg.dataDir, 'admin', pass);
   console.log('');
@@ -17,9 +42,11 @@ function ensureAdminOnBoot(cfg) {
   console.log('    Username: admin');
   console.log(`    Password: ${pass}`);
   console.log('    (copy it now — it is also visible in these logs)');
+  console.log('    Tip: set SAATDIN_ADMIN_USER / SAATDIN_ADMIN_PASS');
+  console.log('    env vars for fixed credentials on every boot.');
   console.log('====================================================');
   console.log('');
-  return pass;
+  return 'admin';
 }
 
 function start(overrides = {}) {
@@ -45,4 +72,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { start };
+module.exports = { start, ensureAdminOnBoot };

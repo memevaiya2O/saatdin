@@ -112,6 +112,26 @@ After DNS propagates the panel lives at `http://panel.example.com`
 
 After changing it: `sudo systemctl restart saatdin-panel`
 
+### Environment variables
+
+| Var | Effect |
+|---|---|
+| `PORT` | Listen on `0.0.0.0:$PORT` (set automatically by PaaS hosts like Altare) |
+| `SAATDIN_BIND_HOST` | Override bind host when `PORT` is set (default `0.0.0.0`) |
+| `SAATDIN_ADMIN_USER` / `SAATDIN_ADMIN_PASS` | **Fixed admin credentials** — created/updated on every boot (env wins) |
+| `SAATDIN_CONFIG` | Path to config.json |
+| `SAATDIN_DRY_RUN=1` | Skip composer/npm/pm2/mysql/nginx side effects |
+
+Example — pin the login on a PaaS (Altare console → app → Variables):
+
+```bash
+SAATDIN_ADMIN_USER=admin
+SAATDIN_ADMIN_PASS=your-strong-password
+```
+
+> Never commit real passwords to git — use env vars (or config.json on the
+> server, which is gitignored).
+
 ## ☁️ Deploy on Altare (or any $PORT-based host)
 
 The panel is 12-factor ready, so it runs as a plain Altare **App**:
