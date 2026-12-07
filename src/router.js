@@ -12,6 +12,7 @@ const { fileTree } = require('./detect');
 const { safeJoin, slugify, randomId, parseQuery, escapeHtml } = require('./util');
 const auth = require('./auth');
 const views = require('./views');
+const { ReviewStore } = require('./store');
 
 const PUBLIC_FILES = {
   '/public/style.css': 'text/css; charset=utf-8',
@@ -86,6 +87,27 @@ function createApp(cfg) {
   const secret = auth.ensureSecret(cfg.dataDir);
   const admin = () => auth.loadAdmin(cfg.dataDir);
   const maxZip = cfg.maxZipBytes || 300 * 1024 * 1024;
+  const reviews = new ReviewStore(cfg.dataDir);
+
+  // ---- API token (for /api/v1 automation; admin session also works) ----
+  const tokenFile = path.join(cfg.dataDir, 'api-token');
+  const getApiToken = () => {
+    try {
+      const t = fs.readFileSync(tokenFile, 'utf8').trim();
+      if (t.length >= 16) return t;
+    } catch (_) { /* create below */ }
+    const t = randomId(24);
+    fs.mkdirSync(cfg.dataDir, { recursive: true });
+    fs.writeFileSync(tokenFile, t, { mode: 0o600 });
+    return t;
+  };
+  const tokenOk = (req) => {
+    const h = String(req.headers.authorization || '');
+    const bearer = h.startsWith('Bearer ') ? h.slice(7).trim() : '';
+    const qtok = String((req._query && req._query.token) || '');
+    const given = bearer || qtok;
+    return !!given && given === getApiToken();
+  };
 
   const sessionOf = (req) => {
     const s = auth.sessionFromRequest(cfg, secret, req);
@@ -100,8 +122,8 @@ function createApp(cfg) {
   };
 
   const needAdmin = (req, res) => {
-    if (isAdmin(req)) return true;
-    sendJson(res, 401, { error: 'Admin login required' });
+    if (isAdmin(req) || tokenOk(req)) return true;
+    sendJson(res, 401, { error: 'Admin login or API token required' });
     return false;
   };
 
@@ -122,11 +144,19 @@ function createApp(cfg) {
     if (!needAdmin(req, res)) return;
     if (!auth.sameOriginOk(req)) return sendJson(res, 403, { error: 'Origin mismatch' });
 
-    const slug = slugify(q.slug);
+    // API clients send JSON {slug,source,url,branch,db,...}; web sends query params.
+    let body = {};
+    const ct = String(req.headers['content-type'] || '');
+    if (ct.includes('application/json')) {
+      body = await readJson(req, 64 * 1024).catch(() => ({}));
+    }
+    const src = Object.assign({}, q, body);
+
+    const slug = slugify(src.slug);
     if (!slug || slug.length < 2) return sendJson(res, 400, { error: 'Invalid slug (min 2 chars, a-z0-9-)' });
     if (registry.getBySlug(slug)) return sendJson(res, 409, { error: 'A site with this slug already exists' });
 
-    const sourceType = q.source || 'git';
+    const sourceType = src.source || 'git';
     let source;
     let tmpZip = null;
 
@@ -139,19 +169,18 @@ function createApp(cfg) {
       }
       source = { type: 'zip', filename: String(req.headers['x-filename'] || 'project.zip'), path: tmpZip };
     } else if (sourceType === 'git') {
-      await readJson(req, 64 * 1024).catch(() => ({}));
-      const url = String(q.url || '').trim();
+      const url = String(src.url || '').trim();
       if (!/^https?:\/\/.+/.test(url) && !/^git@.+/.test(url) && !url.startsWith('/')) {
         return sendJson(res, 400, { error: 'Invalid git URL (use https://...)' });
       }
-      source = { type: 'git', url, branch: String(q.branch || '').trim() || null };
+      source = { type: 'git', url, branch: String(src.branch || '').trim() || null };
     } else {
       return sendJson(res, 400, { error: 'Source type must be zip or git' });
     }
 
     const id = randomId(6);
     const now = Date.now();
-    source.runtime = q.runtime && q.runtime !== 'auto' ? q.runtime : 'auto';
+    source.runtime = src.runtime && src.runtime !== 'auto' ? src.runtime : 'auto';
     const site = {
       id,
       slug,
@@ -171,7 +200,7 @@ function createApp(cfg) {
     if (tmpZip) source.path = tmpZip;
 
     // deploy in background
-    deploySite(cfg, registry, site, { source, dbEngine: q.db || 'none' })
+    deploySite(cfg, registry, site, { source, dbEngine: src.db || 'none' })
       .catch((e) => console.error('deploy error', slug, e.message))
       .finally(() => { try { if (tmpZip) fs.unlinkSync(tmpZip); } catch (_) { /* ignore */ } });
 
@@ -180,9 +209,21 @@ function createApp(cfg) {
 
   async function handle(req, res) {
     const u = new URL(req.url, 'http://localhost');
-    const p = u.pathname;
+    let p = u.pathname;
     const q = Object.assign(parseQuery(req.url), Object.fromEntries(u.searchParams));
+    req._query = q;
+    // versioned API alias: /api/v1/... == /api/... (token or session on admin ops)
+    if (p.startsWith('/api/v1/')) p = '/api/' + p.slice('/api/v1/'.length);
     const method = req.method;
+
+    // ---------- API ping (open — lets clients verify connectivity) ----------
+    if (method === 'GET' && (p === '/api/v1/ping' || p === '/api/ping')) {
+      return sendJson(res, 200, {
+        ok: true, name: 'saatdin', version: '1.0.0',
+        auth: isAdmin(req) ? 'session' : (tokenOk(req) ? 'token' : 'anonymous'),
+        time: new Date().toISOString(),
+      });
+    }
 
     // ---------- health (for platform health checks: Altare, uptime monitors) ----------
     if (method === 'GET' && (p === '/health' || p === '/healthz')) {
@@ -249,7 +290,18 @@ function createApp(cfg) {
       return createFromInput(req, res, q);
     }
 
-    let m = p.match(/^\/api\/sites\/([a-z0-9-]+)\/(tree|file|action|logs|status|delete|extend)$/);
+    // RESTful delete: DELETE /api/sites/:slug (== POST .../delete)
+    const md = p.match(/^\/api\/sites\/([a-z0-9-]+)$/);
+    if (md && method === 'DELETE') {
+      const site = siteBySlug(req, res, md[1]);
+      if (!site) return;
+      if (!needAdmin(req, res)) return;
+      if (!auth.sameOriginOk(req)) return sendJson(res, 403, { error: 'forbidden' });
+      deleteSite(cfg, registry, site.id, () => {}).catch((e) => console.error(e));
+      return sendJson(res, 202, { ok: true, deleting: true });
+    }
+
+    let m = p.match(/^\/api\/sites\/([a-z0-9-]+)\/(tree|file|action|logs|status|delete|extend|folder|rename|upload|download|reviews)$/);
     if (m) {
       const [, slug, what] = m;
       const site = siteBySlug(req, res, slug);
@@ -260,7 +312,7 @@ function createApp(cfg) {
         return sendJson(res, 200, publicSite(site));
       }
 
-      if (what === 'delete' && method === 'POST') {
+      if (what === 'delete' && (method === 'POST' || method === 'DELETE')) {
         if (!needAdmin(req, res)) return;
         if (!auth.sameOriginOk(req)) return sendJson(res, 403, { error: 'forbidden' });
         deleteSite(cfg, registry, site.id, () => {}).catch((e) => console.error(e));
@@ -300,9 +352,13 @@ function createApp(cfg) {
         try {
           const abs = safeJoin(site.appDir, body.path || '');
           if (body.__delete) {
-            if (!fs.existsSync(abs)) return sendJson(res, 404, { error: 'File not found' });
-            if (fs.statSync(abs).isDirectory()) return sendJson(res, 400, { error: 'Folders cannot be deleted directly' });
-            fs.unlinkSync(abs);
+            if (!fs.existsSync(abs)) return sendJson(res, 404, { error: 'Not found' });
+            if (fs.statSync(abs).isDirectory()) {
+              if (!body.__recursive) return sendJson(res, 400, { error: 'Folder delete requires __recursive: true' });
+              fs.rmSync(abs, { recursive: true, force: true });
+            } else {
+              fs.unlinkSync(abs);
+            }
             return sendJson(res, 200, { ok: true, deleted: body.path });
           }
           fs.mkdirSync(path.dirname(abs), { recursive: true });
@@ -311,6 +367,86 @@ function createApp(cfg) {
         } catch (e) {
           return sendJson(res, e.code === 413 ? 413 : 400, { error: e.message });
         }
+      }
+
+      // ----- file manager: folder / rename / upload / download -----
+      if (what === 'folder' && method === 'POST') {
+        if (!auth.sameOriginOk(req)) return sendJson(res, 403, { error: 'forbidden' });
+        const b = await readJson(req, 64 * 1024).catch(() => ({}));
+        try {
+          const abs = safeJoin(site.appDir, b.path || '');
+          if (fs.existsSync(abs)) return sendJson(res, 409, { error: 'Already exists' });
+          fs.mkdirSync(abs, { recursive: true });
+          return sendJson(res, 200, { ok: true, path: b.path });
+        } catch (e) { return sendJson(res, 400, { error: e.message }); }
+      }
+
+      if (what === 'rename' && method === 'POST') {
+        if (!auth.sameOriginOk(req)) return sendJson(res, 403, { error: 'forbidden' });
+        const b = await readJson(req, 64 * 1024).catch(() => ({}));
+        try {
+          const from = safeJoin(site.appDir, b.from || '');
+          const to = safeJoin(site.appDir, b.to || '');
+          if (!fs.existsSync(from)) return sendJson(res, 404, { error: 'Source not found' });
+          if (fs.existsSync(to)) return sendJson(res, 409, { error: 'Target already exists' });
+          fs.mkdirSync(path.dirname(to), { recursive: true });
+          fs.renameSync(from, to);
+          return sendJson(res, 200, { ok: true, from: b.from, to: b.to });
+        } catch (e) { return sendJson(res, 400, { error: e.message }); }
+      }
+
+      if (what === 'upload' && method === 'POST') {
+        if (!auth.sameOriginOk(req)) return sendJson(res, 403, { error: 'forbidden' });
+        const dir = String(q.path || '').replace(/\/+$/, '');
+        const fname = path.basename(String(req.headers['x-filename'] || 'upload.bin'));
+        if (!fname || fname === '.' || fname === '..') return sendJson(res, 400, { error: 'Bad filename' });
+        try {
+          const absDir = safeJoin(site.appDir, dir);
+          const dest = safeJoin(absDir, fname);
+          const tmp = dest + '.uploading';
+          await streamToFile(req, tmp, 100 * 1024 * 1024);
+          fs.renameSync(tmp, dest);
+          return sendJson(res, 200, { ok: true, path: (dir ? dir + '/' : '') + fname });
+        } catch (e) {
+          return sendJson(res, e.code === 413 ? 413 : 400, { error: e.message });
+        }
+      }
+
+      if (what === 'download' && method === 'GET') {
+        try {
+          const abs = safeJoin(site.appDir, q.path || '');
+          if (!fs.existsSync(abs) || fs.statSync(abs).isDirectory()) {
+            return sendJson(res, 404, { error: 'File not found' });
+          }
+          const st = fs.statSync(abs);
+          res.writeHead(200, {
+            'Content-Type': 'application/octet-stream',
+            'Content-Length': st.size,
+            'Content-Disposition': `attachment; filename="${path.basename(abs).replace(/"/g, '')}"`,
+          });
+          return fs.createReadStream(abs).pipe(res);
+        } catch (e) { return sendJson(res, 400, { error: e.message }); }
+      }
+
+      // ----- likes & reviews (open to visitors) -----
+      if (what === 'reviews' && method === 'GET') {
+        return sendJson(res, 200, reviews.summary(site.id));
+      }
+      if (what === 'reviews' && method === 'POST') {
+        const b = await readJson(req, 64 * 1024).catch(() => ({}));
+        try {
+          if (b.action === 'like') {
+            const r = reviews.like(site.id, b.visitorId);
+            return sendJson(res, 200, Object.assign({ ok: true }, r));
+          }
+          if (b.action === 'delete') {
+            if (!isAdmin(req)) return sendJson(res, 401, { error: 'Admin session required' });
+            const ok = reviews.removeReview(site.id, b.at);
+            return sendJson(res, ok ? 200 : 404, { ok });
+          }
+          const rev = reviews.addReview(site.id, b);
+          return sendJson(res, 201, { ok: true, review: rev, summary: reviews.summary(site.id) });
+        } catch (e) { return sendJson(res, 400, { error: e.message }); }
       }
 
       if (what === 'logs' && method === 'GET') {
@@ -331,6 +467,23 @@ function createApp(cfg) {
           return sendJson(res, 500, { ok: false, error: e.message, log: lines.join('\n') });
         }
       }
+    }
+
+    // ---------- API token management (admin) ----------
+    if (p === '/api/token' && method === 'GET') {
+      if (!needAdmin(req, res)) return;
+      return sendJson(res, 200, { token: getApiToken() });
+    }
+    if (p === '/api/token/rotate' && method === 'POST') {
+      if (!needAdmin(req, res)) return;
+      if (!auth.sameOriginOk(req)) return sendJson(res, 403, { error: 'forbidden' });
+      const t = randomId(24);
+      fs.writeFileSync(tokenFile, t, { mode: 0o600 });
+      return sendJson(res, 200, { token: t });
+    }
+    if (p === '/api' && method === 'GET') {
+      if (!isAdmin(req)) return send(res, 302, '', { Location: '/login' });
+      return sendHtml(res, 200, views.apiView({ admin: admin(), csrf: pageCsrf(req), token: getApiToken() }));
     }
 
     // ---------- public site page ----------

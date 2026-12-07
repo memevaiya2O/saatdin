@@ -204,3 +204,28 @@ table.info th { color: var(--muted); font-weight: 500; width: 170px; }
   .tree { max-height: 220px; }
   #code { min-height: 380px; }
 }
+
+/* ---------- file manager / editor extras ---------- */
+.editor-body { flex: 1; display: flex; min-height: 0; position: relative; }
+.gutter {
+  flex: none; width: 52px; padding: 14px 8px 14px 0; overflow: hidden;
+  background: #0a0e18; color: #4a5678; text-align: right; user-select: none;
+  font-family: var(--mono); font-size: 13.5px; line-height: 1.5; white-space: pre;
+  border-right: 1px solid var(--line);
+}
+.editor-body #code { flex: 1; border: none; border-radius: 0; }
+
+/* ---------- reviews ---------- */
+hr.soft { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+.big-stars { color: var(--accent); font-size: 26px; letter-spacing: 3px; line-height: 1.1; }
+.rv-list { margin-top: 14px; display: flex; flex-direction: column; gap: 10px; }
+.rv-item {
+  background: var(--panel2); border: 1px solid var(--line); border-radius: 10px;
+  padding: 10px 14px; font-size: 14px;
+}
+.rv-stars { color: var(--accent); letter-spacing: 2px; }
+#rv-form input, #rv-form select { width: auto; }
+@media (max-width: 760px) {
+  #rv-form { flex-direction: column; }
+  #rv-form input, #rv-form select { width: 100% !important; }
+}

@@ -20,6 +20,7 @@ function layout({ title, body, admin = null, csrf = '', flash = '' }) {
     ${admin
       ? `<span class="muted">Signed in as ${escapeHtml(admin.username)}</span>
          <a class="btn ghost" href="/new">＋ New site</a>
+         <a class="btn ghost" href="/api">API</a>
          <form method="post" action="/logout" class="inline"><input type="hidden" name="csrf" value="${escapeHtml(csrf)}"><button class="btn ghost">Log out</button></form>`
       : `<a class="btn ghost" href="/login">Admin login</a>`}
   </nav>
@@ -226,6 +227,28 @@ function siteView({ site, admin, csrf, tree, now = Date.now() }) {
     </div>
     <pre id="log-out" class="logbox tall">Loading…</pre>`;
 
+  const reviewsPanel = `
+    <div class="card" id="reviews-box">
+      <div class="row between">
+        <div>
+          <div class="big-stars" id="rv-avg">☆☆☆☆☆</div>
+          <span class="muted" id="rv-stats">loading…</span>
+        </div>
+        <button class="btn primary" id="rv-like">👍 Like <span id="rv-likes">0</span></button>
+      </div>
+      <hr class="soft">
+      <div class="row" id="rv-form">
+        <input id="rv-name" placeholder="Your name" maxlength="40" style="max-width:180px">
+        <select id="rv-rating" style="max-width:110px">
+          <option value="5">★★★★★</option><option value="4">★★★★☆</option>
+          <option value="3">★★★☆☆</option><option value="2">★★☆☆☆</option><option value="1">★☆☆☆☆</option>
+        </select>
+        <input id="rv-text" placeholder="Write a review…" maxlength="1000" style="flex:1">
+        <button class="btn primary" id="rv-submit">Post</button>
+      </div>
+      <div id="rv-list" class="rv-list">No reviews yet — be the first!</div>
+    </div>`;
+
   const editor = `
     <div class="editor-wrap">
       <aside class="tree" id="tree">
@@ -242,11 +265,19 @@ function siteView({ site, admin, csrf, tree, now = Date.now() }) {
         <div class="editor-bar">
           <span id="cur-file" class="muted">Pick a file (from the left)</span>
           <span class="row">
+            <button class="btn tiny" id="btn-upload" title="Upload file into selected folder">⬆ Upload</button>
+            <button class="btn tiny" id="btn-newdir" title="New folder">📁＋</button>
+            <button class="btn tiny" id="btn-rename" title="Rename selected item">✎ Rename</button>
+            <button class="btn tiny" id="btn-download" title="Download current file">⬇</button>
             <button class="btn tiny danger" id="btn-delfile">Delete</button>
             <button class="btn tiny primary" id="btn-save">💾 Save (Ctrl+S)</button>
+            <input type="file" id="upload-input" multiple hidden>
           </span>
         </div>
-        <textarea id="code" spellcheck="false" placeholder="…"></textarea>
+        <div class="editor-body">
+          <div id="gutter" class="gutter" aria-hidden="true">1</div>
+          <textarea id="code" spellcheck="false" placeholder="…"></textarea>
+        </div>
       </section>
     </div>`;
 
@@ -271,13 +302,72 @@ function siteView({ site, admin, csrf, tree, now = Date.now() }) {
         <button class="tab" data-tab="tools">🛠 Tools &amp; Run</button>
         <button class="tab" data-tab="logs">📜 Logs</button>
         <button class="tab" data-tab="info">ℹ️ Info</button>
+        <button class="tab" data-tab="reviews">⭐ Reviews</button>
       </div>
       <div class="tab-panel" data-panel="files">${editor}</div>
       <div class="tab-panel hidden" data-panel="tools">${tools}</div>
       <div class="tab-panel hidden" data-panel="logs">${logs}</div>
       <div class="tab-panel hidden" data-panel="info">${info}</div>
-      <script>window.SD_SITE = ${JSON.stringify({ slug: site.slug, runtime: site.runtime, status: site.status })};</script>`,
+      <div class="tab-panel hidden" data-panel="reviews">${reviewsPanel}</div>
+      <script>window.SD_SITE = ${JSON.stringify({ slug: site.slug, runtime: site.runtime, status: site.status, admin: !!admin })};</script>`,
   });
 }
 
-module.exports = { layout, loginView, dashboardView, newSiteView, siteView };
+function apiView({ admin, csrf, token }) {
+  const base = typeof window !== 'undefined' ? '' : '';
+  const curl = (method, path, body) =>
+    `curl -X ${method} 'https://YOUR-PANEL${path}' \
+  -H 'Authorization: Bearer ${'$'}SAATDIN_TOKEN'${body ? ` \
+  -H 'Content-Type: application/json' \
+  -d '${body}'` : ''}`;
+  return layout({
+    title: 'API',
+    admin, csrf,
+    body: `<div class="card">
+      <h1>🔌 REST API</h1>
+      <p class="muted">Everything in the panel is available over HTTP. Admin operations need
+      either your <b>admin session</b> or the <b>Bearer token</b> below. Read/edit endpoints for a
+      site are open (same as <code>publicEdit</code>).</p>
+
+      <h3>Token</h3>
+      <div class="row">
+        <input id="api-token" readonly value="${escapeHtml(token)}" style="font-family:monospace">
+        <button class="btn" id="api-copy">Copy</button>
+        <button class="btn danger" id="api-rotate">Rotate</button>
+      </div>
+
+      <h3>Quick test</h3>
+      <pre class="logbox">${escapeHtml("curl https://YOUR-PANEL/api/v1/ping")}</pre>
+
+      <h3>Endpoints</h3>
+      <table class="info">
+        <tr><th>GET</th><td><code>/api/v1/ping</code> — connectivity (open)</td></tr>
+        <tr><th>GET</th><td><code>/api/v1/sites</code> — list sites <span class="muted">(token/session)</span></td></tr>
+        <tr><th>POST</th><td><code>/api/v1/sites</code> — create <span class="muted">(token/session)</span><br><code>{"slug":"myapp","source":"git","url":"https://github.com/you/repo.git","db":"mysql"}</code></td></tr>
+        <tr><th>GET</th><td><code>/api/v1/sites/:slug/status</code> · <code>/tree</code> · <code>/file?path=</code> · <code>/logs</code> · <code>/reviews</code></td></tr>
+        <tr><th>POST</th><td><code>/api/v1/sites/:slug/file</code> <code>{"path","content"}</code> — save file</td></tr>
+        <tr><th>POST</th><td><code>/api/v1/sites/:slug/action</code> <code>{"action":"restart|build|command","command":"ls"}</code></td></tr>
+        <tr><th>POST</th><td><code>/api/v1/sites/:slug/reviews</code> <code>{"action":"like"}</code> or <code>{"name","rating","text"}</code></td></tr>
+        <tr><th>POST</th><td><code>/api/v1/sites/:slug/extend</code> · <code>DELETE /api/v1/sites/:slug</code> <span class="muted">(token/session)</span></td></tr>
+      </table>
+
+      <h3>Examples</h3>
+      <pre class="logbox">${escapeHtml(curl('GET', '/api/v1/sites'))}</pre>
+      <pre class="logbox">${escapeHtml(curl('POST', '/api/v1/sites/myapp/file', '{"path":"README.md","content":"# hi"}'))}</pre>
+      <pre class="logbox">${escapeHtml(curl('POST', '/api/v1/sites/myapp/action', '{"action":"command","command":"ls -la"}'))}</pre>
+    </div>
+    <script>
+      document.getElementById('api-copy').onclick = () => {
+        navigator.clipboard.writeText(document.getElementById('api-token').value);
+      };
+      document.getElementById('api-rotate').onclick = async () => {
+        if (!confirm('Rotate token? Old token stops working immediately.')) return;
+        const r = await fetch('/api/token/rotate', { method: 'POST', headers: { 'x-sd-csrf': ${JSON.stringify(csrf)} } });
+        const j = await r.json();
+        if (j.token) document.getElementById('api-token').value = j.token;
+      };
+    </script>`,
+  });
+}
+
+module.exports = { layout, loginView, dashboardView, newSiteView, siteView, apiView };

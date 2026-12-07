@@ -21,6 +21,9 @@ the files, database and process when the deadline hits.
 | 📜 **Logs** | Deploy log, runtime log, nginx access log — all from the panel |
 | 🔐 **Admin panel** | Only you create/delete sites; visitors can edit + run (`publicEdit`) |
 | 🧰 **Sources** | ZIP upload or git URL (with branch) |
+| 📁 **File manager** | Create folders, upload, rename, download, delete (incl. recursive folder delete) — in the panel |
+| ⭐ **Likes & reviews** | Visitors can like a site once and post 1–5★ reviews; admins can moderate — visible on the manage page |
+| 🔌 **REST API** | Full API with a Bearer token: create/edit/run/delete sites, read logs, manage reviews — see [API](#-rest-api) |
 
 ## 🏗️ How it works
 
@@ -73,7 +76,7 @@ After DNS propagates the panel lives at `http://panel.example.com`
 1. Log in to the panel → **＋ New site**
 2. Pick a slug (e.g. `my-app` → `my-app.example.com`), upload a zip or give a git URL, choose a database
 3. Auto-detect: `artisan`+`composer.json` → **Laravel**, `next` → **Next.js**, `package.json` → **Node**, `index.php` → **PHP**
-4. When the deploy finishes the site is live — manage page has **Files / Tools / Logs / Info** tabs
+4. When the deploy finishes the site is live — manage page has **Files / Tools / Logs / Info / Reviews** tabs; the Files tab has a full file-manager toolbar (upload, new folder, rename, download, delete) and the editor has line numbers
 5. ⏳ A countdown shows how long is left; admins can **＋ Extend 7 days**
 6. Expiry → the next cron cycle deletes everything (or hit **Delete now** in the dashboard)
 
@@ -85,6 +88,49 @@ After DNS propagates the panel lives at `http://panel.example.com`
 | Plain PHP | `composer install` (if present) | nginx + php-fpm | — |
 | Node.js | `npm install` | pm2 (`npm start`) | `DATABASE_URL` in `.env` |
 | Next.js | `npm install` + `npm run build` | pm2 (`next start`) | unified |
+
+## 🔌 REST API
+
+Everything in the panel is available over HTTP under **`/api/v1/...`** (the unversioned `/api/...` paths work too). A docs page lives at **`/api`** inside the panel.
+
+**Auth model**
+
+| Kind of endpoint | Examples | Who can call |
+|---|---|---|
+| Open (mirrors `publicEdit`) | `GET status/tree/file/logs/reviews`, `POST file/folder/rename/upload/action/reviews` | Anyone with the site link — no login |
+| Admin | `GET/POST /sites`, `DELETE /sites/:slug`, `POST extend`, `GET /api/token*` | Admin session cookie **or** `Authorization: Bearer <token>` (or `?token=`) |
+
+The token is stored at `data/api-token` (mode 600). View/rotate it at **`/api`** in the panel, or:
+
+```bash
+# with a token (read it from data/api-token or the /api page)
+export SAATDIN_TOKEN=$(cat data/api-token)
+
+curl -H "Authorization: Bearer $SAATDIN_TOKEN" https://YOUR-PANEL/api/v1/sites   # list
+curl -X POST https://YOUR-PANEL/api/v1/ping                                      # open connectivity check
+
+# create a site
+curl -X POST https://YOUR-PANEL/api/v1/sites \
+  -H "Authorization: Bearer $SAATDIN_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"slug":"myapp","source":"git","url":"https://github.com/you/repo.git","db":"mysql"}'
+
+# edit a file (open — same as publicEdit)
+curl -X POST https://YOUR-PANEL/api/v1/sites/myapp/file \
+  -H 'Content-Type: application/json' \
+  -d '{"path":"README.md","content":"# hello"}'
+
+# run a command (open — same as publicEdit)
+curl -X POST https://YOUR-PANEL/api/v1/sites/myapp/action \
+  -H 'Content-Type: application/json' \
+  -d '{"action":"command","command":"ls -la"}'
+
+# like / review (open)
+curl -X POST https://YOUR-PANEL/api/v1/sites/myapp/reviews \
+  -H 'Content-Type: application/json' \
+  -d '{"action":"like","visitorId":"v1"}'
+```
+
+Endpoint summary: `GET ping`, `GET/POST sites`, `GET/DELETE sites/:slug`, `sites/:slug/(status|tree|file|logs|folder|rename|upload|download|extend|action|reviews)`. `POST file` with `{"path":"x","__delete":true,"__recursive":true}` deletes a folder tree. Rotate the token with `POST /api/token/rotate` (admin).
 
 ## ⚠️ Security notes (read this!)
 

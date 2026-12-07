@@ -58,8 +58,10 @@ function start(overrides = {}) {
     server.on('error', reject);
     server.listen(cfg.listen.port, cfg.listen.host, () => {
       const addr = server.address();
-      console.log(`☀️  SaatDin panel → http://${cfg.listen.host}:${addr.port}`);
-      console.log(`   baseDomain=${cfg.baseDomain || '(not set)'} pattern=${cfg.sitePattern} expiry=${cfg.expiryDays}d dryRun=${cfg.dryRun}`);
+      if (!overrides.quiet) {
+        console.log(`☀️  SaatDin panel → http://${cfg.listen.host}:${addr.port}`);
+        console.log(`   baseDomain=${cfg.baseDomain || '(not set)'} pattern=${cfg.sitePattern} expiry=${cfg.expiryDays}d dryRun=${cfg.dryRun}`);
+      }
       resolve({ server, cfg });
     });
   });

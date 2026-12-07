@@ -63,6 +63,13 @@
     let curPath = null;
     let curContent = null;
     let dirty = false;
+    let selPath = null;   // selected tree item (file OR folder)
+    let selType = null;
+    const visitorId = (() => {
+      let v = localStorage.getItem('sd_visitor');
+      if (!v) { v = 'v' + Math.random().toString(36).slice(2) + Date.now().toString(36); localStorage.setItem('sd_visitor', v); }
+      return v;
+    })();
 
     const code = $('#code');
     const curFile = $('#cur-file');
@@ -91,6 +98,7 @@
     $('#tree').addEventListener('click', async (e) => {
       const lab = e.target.closest('.tree-label');
       if (lab) {
+        selPath = lab.dataset.toggle; selType = 'dir';
         const box = $(`[data-children="${CSS.escape(lab.dataset.toggle)}"]`);
         if (box) box.classList.toggle('collapsed');
         return;
@@ -104,7 +112,9 @@
         curContent = d.content;
         code.value = d.content;
         dirty = false;
+        selPath = d.path; selType = 'file';
         curFile.textContent = d.path;
+        updateGutter();
         $$('.tree-file').forEach((b) => b.classList.toggle('active', b.dataset.path === curPath));
       } catch (err) { alert(err.message); }
     });
@@ -143,15 +153,91 @@
         if (f) f.click();
       } catch (e) { alert(e.message); }
     });
-    $('#btn-delfile').addEventListener('click', async () => {
-      if (!curPath) return alert('Pick a file first');
-      if (!confirm('Delete ' + curPath + '?')) return;
+
+    // ---------- file manager toolbar ----------
+    const parentOf = (p) => (p || '').includes('/') ? p.slice(0, p.lastIndexOf('/')) : '';
+
+    $('#btn-upload').addEventListener('click', () => {
+      const dir = selType === 'dir' ? selPath : parentOf(curPath || selPath || '');
+      $('#upload-input').click();
+      $('#upload-input').onchange = async (ev) => {
+        const files = Array.from(ev.target.files || []);
+        for (const f of files) {
+          try {
+            const r = await fetch(`/api/sites/${SITE.slug}/upload?path=${encodeURIComponent(dir)}`, {
+              method: 'POST',
+              headers: { 'x-filename': f.name, 'x-sd-csrf': csrf, 'Content-Type': 'application/octet-stream' },
+              body: f,
+            });
+            const j = await r.json();
+            if (!r.ok) throw new Error(j.error || r.status);
+          } catch (err) { alert('Upload failed: ' + err.message); }
+        }
+        ev.target.value = '';
+        await loadTree();
+      };
+    });
+
+    $('#btn-newdir').addEventListener('click', async () => {
+      const base = selType === 'dir' ? selPath : parentOf(curPath || '');
+      const name = prompt('Folder name:');
+      if (!name) return;
+      const pth = (base ? base + '/' : '') + name;
       try {
-        await api(`/api/sites/${SITE.slug}/file`, { method: 'POST', json: { path: curPath, __delete: true } });
-        curPath = null; code.value = ''; curFile.textContent = 'Pick a file';
+        await api(`/api/sites/${SITE.slug}/folder`, { method: 'POST', json: { path: pth } });
         await loadTree();
       } catch (e) { alert(e.message); }
     });
+
+    $('#btn-rename').addEventListener('click', async () => {
+      const from = selPath || curPath;
+      if (!from) return alert('Select a file or folder first');
+      const base = parentOf(from);
+      const name = prompt('New name:', from.slice(from.lastIndexOf('/') + 1));
+      if (!name) return;
+      const to = (base ? base + '/' : '') + name;
+      try {
+        await api(`/api/sites/${SITE.slug}/rename`, { method: 'POST', json: { from, to } });
+        if (curPath === from) { curPath = to; curFile.textContent = to; }
+        selPath = to;
+        await loadTree();
+      } catch (e) { alert(e.message); }
+    });
+
+    $('#btn-download').addEventListener('click', () => {
+      const p = curPath || (selType === 'file' ? selPath : null);
+      if (!p) return alert('Select a file first');
+      window.open(`/api/sites/${SITE.slug}/download?path=${encodeURIComponent(p)}`, '_blank');
+    });
+
+    // delete (file, or folder with confirm)
+    $('#btn-delfile').addEventListener('click', async () => {
+      const p = selPath || curPath;
+      if (!p) return alert('Select a file or folder first');
+      const isDir = selType === 'dir';
+      if (!confirm(isDir ? `Delete folder "${p}" and EVERYTHING inside it?` : `Delete ${p}?`)) return;
+      try {
+        await api(`/api/sites/${SITE.slug}/file`, {
+          method: 'POST', json: { path: p, __delete: true, __recursive: isDir },
+        });
+        if (curPath === p || (curPath || '').startsWith(p + '/')) { curPath = null; code.value = ''; curFile.textContent = 'Pick a file'; }
+        selPath = null; selType = null;
+        await loadTree();
+      } catch (e) { alert(e.message); }
+    });
+
+    // ---------- line numbers ----------
+    const gutter = $('#gutter');
+    function updateGutter() {
+      if (!gutter || !code) return;
+      const n = code.value.split('\n').length;
+      let out = '';
+      for (let i = 1; i <= n; i++) out += i + '\n';
+      gutter.textContent = out;
+    }
+    code.addEventListener('input', updateGutter);
+    code.addEventListener('scroll', () => { if (gutter) gutter.scrollTop = code.scrollTop; });
+    updateGutter();
 
     // ---------- actions ----------
     async function doAction(action, extra) {
@@ -196,6 +282,54 @@
       });
       cmdInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#cmd-run').click(); });
     }
+
+    // ---------- reviews & likes ----------
+    async function loadReviews() {
+      const d = await api(`/api/sites/${SITE.slug}/reviews`);
+      $('#rv-likes').textContent = d.likes;
+      $('#rv-avg').textContent = '★'.repeat(Math.round(d.avg)) + '☆'.repeat(5 - Math.round(d.avg));
+      $('#rv-stats').textContent = `${d.avg.toFixed(1)} average · ${d.count} review${d.count === 1 ? '' : 's'}`;
+      const list = $('#rv-list');
+      if (!d.reviews.length) { list.innerHTML = 'No reviews yet — be the first!'; return; }
+      list.innerHTML = d.reviews.map((r) => `
+        <div class="rv-item">
+          <div class="row between">
+            <b>${esc(r.name)}</b>
+            <span class="muted small">${new Date(r.at).toLocaleString()} ${SITE.admin ? `<button class="btn tiny danger" data-rvdel="${r.at}">✕</button>` : ''}</span>
+          </div>
+          <div class="rv-stars">${'★'.repeat(r.rating)}${'☆'.repeat(5 - r.rating)}</div>
+          <div>${esc(r.text)}</div>
+        </div>`).join('');
+    }
+    $('#rv-like').addEventListener('click', async () => {
+      try {
+        const r = await api(`/api/sites/${SITE.slug}/reviews`, { method: 'POST', json: { action: 'like', visitorId } });
+        $('#rv-likes').textContent = r.likes;
+        if (r.already) alert('You already liked this ♥');
+      } catch (e) { alert(e.message); }
+    });
+    $('#rv-submit').addEventListener('click', async () => {
+      const text = $('#rv-text').value.trim();
+      if (!text) return alert('Write something first');
+      try {
+        await api(`/api/sites/${SITE.slug}/reviews`, {
+          method: 'POST',
+          json: { name: $('#rv-name').value.trim(), rating: Number($('#rv-rating').value), text, visitorId },
+        });
+        $('#rv-text').value = '';
+        await loadReviews();
+      } catch (e) { alert(e.message); }
+    });
+    document.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-rvdel]');
+      if (!b) return;
+      if (!confirm('Delete this review?')) return;
+      try {
+        await api(`/api/sites/${SITE.slug}/reviews`, { method: 'POST', json: { action: 'delete', at: Number(b.dataset.rvdel) } });
+        await loadReviews();
+      } catch (err) { alert(err.message); }
+    });
+    loadReviews().catch(() => {});
 
     // ---------- logs ----------
     let curWhich = 'deploy';
