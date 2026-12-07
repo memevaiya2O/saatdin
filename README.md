@@ -112,6 +112,20 @@ After DNS propagates the panel lives at `http://panel.example.com`
 
 After changing it: `sudo systemctl restart saatdin-panel`
 
+## 🩺 Health check (if the panel/URL is not responding)
+
+```bash
+sudo bash bin/doctor.sh
+```
+
+Prints PASS/FAIL for every component (permissions, panel service, nginx, cron, php-fpm, pm2, disk/RAM) — each FAIL comes with the exact fix command. Typical quick fix:
+
+```bash
+sudo chown -R saatdin:saatdin /var/saatdin
+sudo systemctl reset-failed saatdin-panel
+sudo systemctl restart saatdin-panel
+```
+
 ## 🛠 Development & tests
 
 ```bash

@@ -130,6 +130,29 @@ After you have the cert, add 443 + ssl to the nginx vhosts (planned to become au
 
 ## 6. Troubleshooting
 
+**First run the doctor — it diagnoses everything and prints fix commands:**
+
+```bash
+sudo bash bin/doctor.sh
+```
+
+Public URL shows **502 / "This app isn't responding"**? That means Cloudflare cannot reach the VPS backend. Run the doctor; the usual culprits, in order:
+
+```bash
+# 1) panel dead because data/ is root-owned (crash loop) → fix ownership
+sudo chown -R saatdin:saatdin /var/saatdin
+sudo systemctl reset-failed saatdin-panel
+sudo systemctl restart saatdin-panel
+
+# 2) nginx down
+sudo systemctl status nginx; sudo nginx -t; sudo systemctl start nginx
+
+# 3) you use a Cloudflare Tunnel → service must point at a live port
+systemctl status cloudflared
+curl -I http://127.0.0.1:3400     # panel
+curl -I http://127.0.0.1/         # nginx (via default_server)
+```
+
 | Problem | Fix |
 |---|---|
 | Site not opening (404) | `curl -H "Host: slug.example.com" http://VPS_IP/` — any response? `ls /var/saatdin/nginx/` — config there? `sudo nginx -t` |

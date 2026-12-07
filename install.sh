@@ -256,12 +256,21 @@ else
   echo "   (already exists — skipped)"
 fi
 
+# ---------- 9b) fix ownership BEFORE the service starts ----------
+# setup-admin runs as root; if data/ stays root-owned the panel (user saatdin)
+# cannot write data/secret → crash-loop → systemd start-limit → dead panel → CF 502.
+mkdir -p "$PANEL_DIR/data/logs" "$PANEL_DIR/data/tmp"
+chown -R saatdin:saatdin "$PANEL_DIR"
+chmod 750 "$PANEL_DIR/data"
+
 # ---------- 10) systemd: panel ----------
 echo "▶ systemd service saatdin-panel"
 cat > /etc/systemd/system/saatdin-panel.service <<UNIT
 [Unit]
 Description=SaatDin control panel
 After=network.target mariadb.service postgresql.service
+# never give up restarting (avoid "start request repeated too quickly")
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
@@ -278,7 +287,15 @@ Environment=HOME=/var/saatdin
 WantedBy=multi-user.target
 UNIT
 systemctl daemon-reload
+systemctl reset-failed saatdin-panel >/dev/null 2>&1 || true
 systemctl enable --now saatdin-panel >/dev/null 2>&1 || systemctl restart saatdin-panel
+sleep 1
+if systemctl is-active --quiet saatdin-panel; then
+  echo "   ✅ saatdin-panel is active"
+else
+  echo "   ⚠️  saatdin-panel not active yet — run: sudo bash bin/doctor.sh"
+  journalctl -u saatdin-panel -n 15 --no-pager 2>/dev/null | sed 's/^/      /' || true
+fi
 
 # ---------- 11) pm2 startup (site processes) ----------
 echo "▶ pm2 startup"
