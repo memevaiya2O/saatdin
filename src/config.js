@@ -42,13 +42,35 @@ function load() {
     postgres: Object.assign({}, DEFAULTS.db.postgres, (raw.db || {}).postgres || {}),
   };
   if (!cfg.dataDir) cfg.dataDir = path.join(ROOT, 'data');
+
+  // Platform-injected PORT (Altare, Heroku-style hosts): bind 0.0.0.0:$PORT
+  // so the platform's proxy/health-check can reach us.
+  if (process.env.PORT && Number(process.env.PORT) > 0) {
+    cfg.listen.port = Number(process.env.PORT);
+    cfg.listen.host = process.env.SAATDIN_BIND_HOST || '0.0.0.0';
+  } else if (process.env.SAATDIN_LISTEN_PORT) {
+    cfg.listen.port = Number(process.env.SAATDIN_LISTEN_PORT);
+  }
+
   if (process.env.SAATDIN_DRY_RUN === '1') cfg.dryRun = true;
-  if (process.env.SAATDIN_LISTEN_PORT) cfg.listen.port = Number(process.env.SAATDIN_LISTEN_PORT);
   cfg._root = ROOT;
   cfg._configPath = cfgPath;
+  cfg.dataDir = path.resolve(cfg.dataDir);
+
+  // If /var/saatdin isn't writable (PaaS/container without install.sh),
+  // fall back to app-local directories instead of failing later.
+  const canWrite = (dir) => {
+    try { fs.accessSync(dir, fs.constants.W_OK); return true; } catch (_) { return false; }
+  };
+  if (!raw.sitesDir) {
+    cfg.sitesDir = canWrite('/var/saatdin') ? '/var/saatdin/sites' : path.join(cfg.dataDir, 'sites');
+  }
+  if (!raw.nginxDir) {
+    cfg.nginxDir = (canWrite('/var/saatdin/nginx') || canWrite('/var/saatdin'))
+      ? '/var/saatdin/nginx' : path.join(cfg.dataDir, 'nginx');
+  }
   cfg.sitesDir = path.resolve(cfg.sitesDir);
   cfg.nginxDir = path.resolve(cfg.nginxDir);
-  cfg.dataDir = path.resolve(cfg.dataDir);
   return cfg;
 }
 

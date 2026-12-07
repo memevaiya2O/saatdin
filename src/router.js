@@ -184,6 +184,11 @@ function createApp(cfg) {
     const q = Object.assign(parseQuery(req.url), Object.fromEntries(u.searchParams));
     const method = req.method;
 
+    // ---------- health (for platform health checks: Altare, uptime monitors) ----------
+    if (method === 'GET' && (p === '/health' || p === '/healthz')) {
+      return sendJson(res, 200, { ok: true, name: 'saatdin', time: new Date().toISOString() });
+    }
+
     // ---------- static ----------
     if (method === 'GET' && PUBLIC_FILES[p]) {
       const f = path.join(cfg._root, p.replace(/^\//, ''));

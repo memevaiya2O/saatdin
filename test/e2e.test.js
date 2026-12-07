@@ -59,8 +59,15 @@ test('e2e: login → git deploy (laravel) → public edit → actions → zip de
 
   const anon = (u, o) => fetch(`${base}${u}`, o);
 
+  // --- health endpoint (no auth, for platform health checks) ---
+  let res = await anon('/health');
+  assert.strictEqual(res.status, 200);
+  const health = await res.json();
+  assert.strictEqual(health.ok, true);
+  assert.strictEqual(health.name, 'saatdin');
+
   // --- auth ---
-  let res = await anon('/', { redirect: 'manual' });
+  res = await anon('/', { redirect: 'manual' });
   assert.strictEqual(res.status, 302);
   const cookie = await login();
   assert.ok(cookie && cookie.includes('sd_session'));

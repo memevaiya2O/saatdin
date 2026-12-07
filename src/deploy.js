@@ -7,6 +7,7 @@ const { renderNginx, renderEnv } = require('./templates');
 const { provisionDatabase } = require('./db');
 const { detectRuntime, hasMigrations } = require('./detect');
 const { randomId, randomPassword, slugify } = require('./util');
+const { startNodeProcess } = require('./proc');
 
 class DeployError extends Error {}
 
@@ -274,19 +275,8 @@ function nodeStartSpec(cfg, site) {
 async function startNodeSite(cfg, site, log, dry) {
   const spec = nodeStartSpec(cfg, site);
   if (!spec) return log('⚠️ no start script in package.json — process not started');
-
-  const pm2Name = `sd-${site.id}`;
-  // remove any previous instance first
-  await run(cfg.pm2Bin, ['delete', pm2Name], { dryRun: dry, onLine: log, allowedToFail: true });
-  const args = [
-    'start', spec.cmd, '--name', pm2Name, '--cwd', site.appDir,
-    '--update-env', '--', ...spec.args,
-  ];
-  const r = await run(cfg.pm2Bin, args, {
-    dryRun: dry, env: spec.env, onLine: log, timeoutMs: 2 * 60 * 1000, allowedToFail: true,
-  });
-  if (r.error) return log(`⚠️ pm2 start failed: ${r.out.slice(-800)}`);
-  log(`Process started: ${pm2Name} → 127.0.0.1:${site.port}`);
+  // pm2 when available, otherwise a detached background process (PaaS hosts)
+  await startNodeProcess(cfg, site, spec, log, dry);
 }
 
 module.exports = {

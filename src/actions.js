@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const { run } = require('./exec');
 const { nodeStartSpec } = require('./deploy');
+const { startNodeProcess, stopNodeProcess, startStoppedNodeProcess } = require('./proc');
 
 /**
  * Real-time site actions: start/stop/restart/build/command.
@@ -25,7 +26,8 @@ async function siteAction(cfg, registry, site, action, payload = {}, log = () =>
   switch (action) {
     case 'restart': {
       if (isNode) {
-        await pm2(['restart', pm2Name(site), '--update-env']);
+        const spec = nodeStartSpec(cfg, site);
+        if (spec) await startNodeProcess(cfg, site, spec, log, dry);
         log('Process restarted');
         registry.update(site.id, { status: 'running' });
       } else {
@@ -36,7 +38,7 @@ async function siteAction(cfg, registry, site, action, payload = {}, log = () =>
     }
     case 'stop': {
       if (isNode) {
-        await pm2(['stop', pm2Name(site)]);
+        await stopNodeProcess(cfg, site, log, dry);
         registry.update(site.id, { status: 'stopped' });
         log('Site stopped');
       } else {
@@ -46,7 +48,8 @@ async function siteAction(cfg, registry, site, action, payload = {}, log = () =>
     }
     case 'start': {
       if (isNode) {
-        await pm2(['start', pm2Name(site), '--update-env']);
+        const spec = nodeStartSpec(cfg, site);
+        if (spec) await startStoppedNodeProcess(cfg, site, spec, log, dry);
         registry.update(site.id, { status: 'running' });
         log('Site started');
       } else {

@@ -4,7 +4,7 @@ const path = require('path');
 const { run } = require('./exec');
 const { dropDatabase } = require('./db');
 const { reloadNginx } = require('./deploy');
-const { pm2Name } = require('./actions');
+const { killNodeProcess } = require('./proc');
 
 /**
  * Hard-delete expired sites: process, nginx, database, files — everything.
@@ -44,9 +44,9 @@ async function deleteSite(cfg, registry, id, log = () => {}) {
   if (!site) return false;
   const dry = cfg.dryRun;
 
-  // 1) node/next process
+  // 1) node/next process (pm2 or pidfile-based)
   if (site.runtime === 'node' || site.runtime === 'next') {
-    await run(cfg.pm2Bin, ['delete', pm2Name(site)], { dryRun: dry, onLine: log, allowedToFail: true });
+    await killNodeProcess(cfg, site, log, dry);
   }
 
   // 2) nginx config

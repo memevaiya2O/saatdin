@@ -112,6 +112,25 @@ After DNS propagates the panel lives at `http://panel.example.com`
 
 After changing it: `sudo systemctl restart saatdin-panel`
 
+## ☁️ Deploy on Altare (or any $PORT-based host)
+
+The panel is 12-factor ready, so it runs as a plain Altare **App**:
+
+- binds `0.0.0.0:$PORT` automatically when the platform injects `PORT`
+- `GET /health` endpoint for the platform health check
+- on first boot it **creates the admin account and prints the password in the deploy logs** (Logs page → copy it)
+- no pm2 needed — Node sites fall back to a detached background process
+- zero npm dependencies (`npm install` is instant)
+
+```text
+Altare console → Apps → New app → GitHub repository → pick this repo → Deploy
+→ open https://<name>.go.altare.global → log in with admin / password from Logs
+```
+
+> **Note:** PHP/Laravel *sites* need nginx + php-fpm, which only a full machine
+> provides. On Altare use a **Sandbox** (SSH, root) + `sudo bash install.sh`
+> for the complete experience; an App hosts the panel itself perfectly.
+
 ## 🩺 Health check (if the panel/URL is not responding)
 
 ```bash
