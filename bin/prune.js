@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
-// cron এন্ট্রি: প্যানেল চলা থাকলে HTTP দিয়ে প্রাইম (রেজিস্ট্রি লক-কনফ্লিক্ট এড়াতে),
-// না চললে সরাসরি লোকালি প্রাইম।
+// Cron entry: ask the running panel over HTTP to prune (avoids registry
+// write races); if the panel is down, prune directly as a fallback.
 const http = require('http');
 const { load } = require('../src/config');
 const { Registry } = require('../src/registry');
@@ -36,7 +36,7 @@ async function main() {
     console.log(`[prune] panel ok ${r.body}`);
     return;
   }
-  // ফলব্যাক: সরাসরি
+  // fallback: run locally
   const registry = new Registry(cfg.dataDir);
   const out = await pruneOnce(cfg, registry, { log: (m) => console.log(m) });
   console.log(`[prune] local done removed=${out.removed.length} errors=${out.errors.length}`);

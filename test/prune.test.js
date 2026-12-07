@@ -56,7 +56,7 @@ test('prune removes only expired sites (hard delete)', async () => {
   assert.ok(fs.existsSync(path.join(nginxDir, `saatdin-${keep.id}.conf`)));
   assert.ok(!fs.existsSync(path.join(nginxDir, `saatdin-${gone.id}.conf`)));
 
-  // রেজিস্ট্রি ফাইলেও মুছে গেছে
+  // also removed from the registry file
   const reloaded = new Registry(cfg.dataDir);
   assert.strictEqual(reloaded.all().length, 1);
   assert.strictEqual(reloaded.all()[0].slug, 'keep');

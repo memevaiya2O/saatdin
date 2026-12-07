@@ -1,105 +1,108 @@
-# ☀️ SaatDin — ৭ দিনের টেম্পোরারি হোস্টিং প্যানেল
+# ☀️ SaatDin — 7-day temporary hosting panel
 
-> **সাত দিন** চলে, তারপর নিজে থেকেই মুছে যায়।
-> Cloudflare Tunnel-এর মতো পাবলিক অ্যাক্সেস — ডোমেইনের সাবডোমেইনে যে কেউ ভিজিট করতে পারবে।
+> **Lives for seven days**, then deletes itself.
+> Cloudflare-Tunnel-style public access — anyone can visit it on a subdomain of your domain.
 
-SaatDin একটা ওপেন-সোর্স (MIT) সেলফ-হোস্টেড প্যানেল যেটা তোমার VPS-এ বসে যেকোনো Laravel / PHP / Node.js / Next.js প্রজেক্ট **সাত দিনের জন্য** পাবলিকলি চালু করে দেয় — আর মেয়াদ শেষ হলে ফাইল, ডেটাবেজ আর প্রসেস সব **হার্ড-ডিলিট** করে ফেলে।
+SaatDin is a self-hosted, open-source (MIT) panel that runs on your VPS and puts any
+Laravel / PHP / Node.js / Next.js project **online for 7 days** — then **hard-deletes**
+the files, database and process when the deadline hits.
 
 ---
 
-## ✨ ফিচার
+## ✨ Features
 
-| ফিচার | বিবরণ |
+| Feature | Description |
 |---|---|
-| 🕳️ **টানেল-স্টাইল অ্যাক্সেস** | প্রতিটি সাইট পায় `http://slug.example.com` — কোনো পোর্ট খুলতে হয় না |
-| ⏳ **৭ দিন অটো-এক্সপায়ার** | ক্রন প্রতি ১৫ মিনিট চেক করে; মেয়াদ শেষ = ফাইল + ডেটাবেজ + প্রসেস সব মুছে যায় |
-| ✏️ **ব্রাউজারে কোড এডিটর** | ফাইল ট্রি, টেক্সট এডিটর (Ctrl+S), নতুন ফাইল, ডিলিট — লগইন ছাড়াই (চাইলে বন্ধ করা যায়) |
-| 🛠️ **রান ও কন্ট্রোল** | রিস্টার্ট / স্টপ / স্টার্ট / বিল্ড / কমান্ড রান — যেকোনো কমান্ড চালানো যায় |
-| 🗄️ **ডেটাবেজ অটো-প্রোভিশন** | MySQL, PostgreSQL বা SQLite — সাইট তৈরির সময়ই আলাদা DB + ইউজার বানায় |
-| 📜 **লগ** | ডিপ্লয় লগ, রানটাইম লগ, nginx অ্যাক্সেস লগ — সব প্যানেল থেকে |
-| 🔐 **অ্যাডমিন প্যানেল** | শুধু তুমি সাইট তৈরি/মুছবেন; ভিজিটর পারবে এডিট + রান (publicEdit) |
-| 🧰 **সোর্স** | জিপ আপলোড অথবা গিট URL (branch সহ) |
+| 🕳️ **Tunnel-style access** | Every site gets `http://slug.example.com` — no ports to open |
+| ⏳ **7-day auto-expiry** | Cron checks every 15 min; expired = files + database + process all gone |
+| ✏️ **In-browser code editor** | File tree, text editor (Ctrl+S), create/delete files — no login required (can be disabled) |
+| 🛠️ **Run & control** | Restart / stop / start / build / run any command |
+| 🗄️ **Auto-provisioned databases** | MySQL, PostgreSQL or SQLite — a separate DB + user is created per site |
+| 📜 **Logs** | Deploy log, runtime log, nginx access log — all from the panel |
+| 🔐 **Admin panel** | Only you create/delete sites; visitors can edit + run (`publicEdit`) |
+| 🧰 **Sources** | ZIP upload or git URL (with branch) |
 
-## 🏗️ কীভাবে কাজ করে
+## 🏗️ How it works
 
 ```
- ব্রাউজার  ──►  nginx :80
-                  │
-                  ├─ Host: panel.example.com ──► প্যানেল (Node.js :3400)
-                  │                              ├─ ফাইল এডিটর / টুলস / লগ
-                  │                              ├─ ডিপ্লয় ইঞ্জিন (composer/npm/git)
-                  │                              └─ ক্রন প্রাইমার (মেয়াদ শেষ → ডিলিট)
-                  │
-                  └─ Host: myapp.example.com ─┬─ PHP/Laravel → php-fpm পুল (saatdin.sock)
-                                              └─ Node/Next  → pm2 প্রসেস (127.0.0.1:81xx)
+ browser  ──►  nginx :80
+                 │
+                 ├─ Host: panel.example.com ──► panel (Node.js :3400)
+                 │                              ├─ file editor / tools / logs
+                 │                              ├─ deploy engine (composer/npm/git)
+                 │                              └─ cron pruner (expiry → delete)
+                 │
+                 └─ Host: myapp.example.com ─┬─ PHP/Laravel → php-fpm pool (saatdin.sock)
+                                             └─ Node/Next  → pm2 process (127.0.0.1:81xx)
 ```
 
-- **PHP/Laravel**: nginx → শেয়ারড php-fpm পুল (`/run/php/saatdin.sock`)
-- **Node/Next**: pm2 প্রসেস → nginx reverse-proxy (৮১xx পোর্ট, ইন্টারনাল)
-- **DB**: প্রতিটি সাইটের আলাদা ডেটাবেজ (`sd_*`), ডিলিটের সময় `DROP`
+- **PHP/Laravel**: nginx → shared php-fpm pool (`/run/php/saatdin.sock`)
+- **Node/Next**: pm2 process → nginx reverse-proxy (internal port 81xx)
+- **DB**: a separate database per site (`sd_*`), dropped on delete
 
-## 📦 রিকোয়ারমেন্ট
+## 📦 Requirements
 
-- VPS: Ubuntu 22.04/24.04 বা Debian 12/13 (২ vCPU / ৪GB RAM আদর্শ; ১GB দিয়েও চলবে সংখ্যা কম রাখলে)
-- একটা ডোমেইন যেটার A + wildcard (`*`) রেকর্ড তোমার VPS IP-তে পয়েন্ট করা
-- রুট অ্যাক্সেস
+- VPS: Ubuntu 22.04/24.04 or Debian 12/13 (2 vCPU / 4 GB RAM ideal; 1 GB also works with fewer sites)
+- A domain whose A + wildcard (`*`) records point at your VPS IP
+- Root access
 
-## 🚀 দ্রুত ইনস্টল
+## 🚀 Quick install
 
 ```bash
-git clone https://github.com/তোমার-ইউজারনেম/saatdin.git
+git clone https://github.com/your-username/saatdin.git
 cd saatdin
 sudo bash install.sh --domain example.com
 ```
 
-ইনস্টলার যা করে:
-nginx + PHP 8.x (Laravel-এর সব এক্সটেনশন) + Node.js 20 + Composer + pm2 + MariaDB + PostgreSQL ইনস্টল → `saatdin` ইউজার → প্যানেল systemd সার্ভিস → ক্রন (প্রতি ১৫ মিনিট মেয়াদ চেক) → অ্যাডমিন পাসওয়ার্ড তৈরি (টার্মিনালে প্রিন্ট হবে)।
+What the installer sets up:
+nginx + PHP 8.x (all Laravel extensions) + Node.js 20 + Composer + pm2 + MariaDB + PostgreSQL → `saatdin` user → panel as a systemd service → cron (expiry check every 15 min) → admin account (password printed in the terminal).
 
-**DNS সেটআপ** (ডোমেইন রেজিস্ট্রারে):
+**DNS setup** (at your registrar):
 
 ```
 @        A     → VPS_IP
 panel    A     → VPS_IP
-*.example.com   A     → VPS_IP      ← সাইটগুলোর জন্য আবশ্যক
+*.example.com   A     → VPS_IP      ← required for the sites
 ```
 
-DNS propagate হলে প্যানেল: `http://panel.example.com` (তার আগেও `http://VPS_IP/` দিয়ে চলবে)।
+After DNS propagates the panel lives at `http://panel.example.com`
+(and `http://VPS_IP/` works even before that).
 
-## 📖 ব্যবহার
+## 📖 Usage
 
-1. প্যানেলে লগইন করো → **＋ নতুন সাইট**
-2. স্লাগ দাও (যেমন `my-app` → `my-app.example.com`), জিপ আপলোড বা গিট URL, ডেটাবেজ বাছো
-3. অটো-ডিটেক্ট: `artisan`+`composer.json` → **Laravel**, `next` → **Next.js**, `package.json` → **Node**, `index.php` → **PHP**
-4. ডিপ্লয় শেষ হলে সাইট লাইভ — ম্যানেজ পেজে **ফাইল / টুলস / লগ / তথ্য** ট্যাব
-5. ⏳ কাউন্টডাউন দেখাবে কত দিন বাকি; অ্যাডমিন **＋৭ দিন** বাড়াতে পারবেন
-6. মেয়াদ শেষ → পরের ক্রন চক্রেই সব মুছে যাবে (অথবা ড্যাশবোর্ড থেকে **এখনই মুছুন**)
+1. Log in to the panel → **＋ New site**
+2. Pick a slug (e.g. `my-app` → `my-app.example.com`), upload a zip or give a git URL, choose a database
+3. Auto-detect: `artisan`+`composer.json` → **Laravel**, `next` → **Next.js**, `package.json` → **Node**, `index.php` → **PHP**
+4. When the deploy finishes the site is live — manage page has **Files / Tools / Logs / Info** tabs
+5. ⏳ A countdown shows how long is left; admins can **＋ Extend 7 days**
+6. Expiry → the next cron cycle deletes everything (or hit **Delete now** in the dashboard)
 
-### সাপোর্টেড স্ট্যাক
+### Supported stacks
 
-| রানটাইম | ইনস্টল | রান | ডেটাবেজ |
+| Runtime | Install | Run | Database |
 |---|---|---|---|
 | Laravel 10/11/12 | `composer install` | nginx + php-fpm | MySQL/MariaDB, PostgreSQL, SQLite |
-| সাধারণ PHP | `composer install` (থাকলে) | nginx + php-fpm | — |
-| Node.js | `npm install` | pm2 (`npm start`) | `.env`-এ `DATABASE_URL` |
-| Next.js | `npm install` + `npm run build` | pm2 (`next start`) | ঐক্যবদ্ধ |
+| Plain PHP | `composer install` (if present) | nginx + php-fpm | — |
+| Node.js | `npm install` | pm2 (`npm start`) | `DATABASE_URL` in `.env` |
+| Next.js | `npm install` + `npm run build` | pm2 (`next start`) | unified |
 
-## ⚠️ নিরাপত্তা সতর্কতা (পড়ুন!)
+## ⚠️ Security notes (read this!)
 
-- **`publicEdit: true` মানে**: সাইটের লিংক যার কাছে যাবে সে কোড এডিট, ফাইল ডিলিট এবং **যেকোনো কমান্ড** চালাতে পারবে (প্যানেল ইউজার হিসেবে)। এটা তুমি ইচ্ছাকৃতভাবে চেয়েছ — "কোনো রেস্ট্রিকশন নেই"। সেন্সিটিভ কাজের সাইটে `config.json` → `"publicEdit": false` করে দিয়ে রিস্টার্ট করো।
-- প্যানেল লগইন ছাড়া ড্যাশবোর্ড/ডিলিট কাজ করে না (সেশন কুকি + CSRF/Origin চেক)।
-- সাইটগুলো **HTTP-তে** চলে (DNS-01 চ্যালেঞ্জ দিয়ে wildcard HTTPS যোগ করা যায় — [docs/SETUP.md](docs/SETUP.md) দেখো)।
-- ৪GB RAM VPS-এ একসাথে অনেক Next.js বিল্ড চালালে RAM শেষ হতে পারে — সাইট সংখ্যা সামলে চালাও।
+- **`publicEdit: true`** means: anyone with the site link can edit files, delete files and run **any command** (as the panel user). That is exactly the "no restrictions" behavior requested. For sensitive sites set `"publicEdit": false` in `config.json` and restart.
+- Dashboard actions (create/delete/extend) always require the admin login (session cookie + CSRF/origin checks).
+- Sites run over **HTTP** (wildcard HTTPS via DNS-01 can be added — see [docs/SETUP.md](docs/SETUP.md)).
+- On a 4 GB VPS, many simultaneous Next.js builds can exhaust RAM — keep the number of sites reasonable.
 
-## ⚙️ কনফিগ (`config.json`)
+## ⚙️ Configuration (`config.json`)
 
 ```jsonc
 {
-  "baseDomain": "example.com",       // মূল ডোমেইন
-  "panelHost": "panel.example.com",  // প্যানেল হোস্ট
-  "sitePattern": "{slug}.{base}",    // "{slug}.{admin}.{base}" ও চলবে
-  "expiryDays": 7,                   // মেয়াদ
-  "portRange": [8100, 8999],         // ইন্টারনাল পোর্ট
-  "publicEdit": true,                // সবার জন্য এডিট/রান
+  "baseDomain": "example.com",       // apex domain
+  "panelHost": "panel.example.com",  // panel hostname
+  "sitePattern": "{slug}.{base}",    // "{slug}.{admin}.{base}" also works
+  "expiryDays": 7,                   // lifetime
+  "portRange": [8100, 8999],         // internal ports
+  "publicEdit": true,                // open edit/run for link holders
   "sitesDir": "/var/saatdin/sites",
   "nginxDir": "/var/saatdin/nginx",
   "phpFpmUnit": "php8.3-fpm",
@@ -107,18 +110,18 @@ DNS propagate হলে প্যানেল: `http://panel.example.com` (ত�
 }
 ```
 
-পরিবর্তনের পর: `sudo systemctl restart saatdin-panel`
+After changing it: `sudo systemctl restart saatdin-panel`
 
-## 🛠️ ডেভ ও টেস্ট
+## 🛠 Development & tests
 
 ```bash
-node --test test/          # ২১টি ইউনিট + e2e টেস্ট
-SAATDIN_DRY_RUN=1 node server.js   # সাইড-ইফেক্ট ছাড়া লোকাল ট্রাই
+node --test test/          # 21 unit + e2e tests
+SAATDIN_DRY_RUN=1 node server.js   # run locally without side effects
 ```
 
-`dryRun` মোডে git/unzip/ফাইল-লেখা হয়, কিন্তু composer/npm/pm2/mysql/nginx-রিলোড চলে না — টেস্টের জন্য।
+In `dryRun` mode git/unzip/file writes still happen, but composer/npm/pm2/mysql/nginx-reload are skipped — made for tests.
 
-## 🗑আনইনস্টল
+## 🗑 Uninstall
 
 ```bash
 sudo systemctl disable --now saatdin-panel
@@ -129,10 +132,10 @@ sudo rm -rf /var/saatdin
 sudo systemctl reload nginx
 ```
 
-## 📄 লাইসেন্স
+## 📄 License
 
-[MIT](LICENSE) — খোলা উৎস, যে কেউ ব্যবহার ও পরিবর্তন করতে পারবে।
+[MIT](LICENSE) — open source; anyone may use and modify it.
 
-## 📚 আরও
+## 📚 More
 
-- বিস্তারিত সেটআপ, HTTPS, ট্রাবলশুটিং: [docs/SETUP.md](docs/SETUP.md)
+- Detailed setup, HTTPS, troubleshooting: [docs/SETUP.md](docs/SETUP.md)

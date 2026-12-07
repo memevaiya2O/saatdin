@@ -39,7 +39,7 @@ function readBody(req, limit) {
     req.on('data', (c) => {
       size += c.length;
       if (size > limit) {
-        reject(Object.assign(new Error('ফাইল খুব বড় (সীমা ' + Math.round(limit / 1024 / 1024) + 'MB)'), { code: 413 }));
+        reject(Object.assign(new Error('File too large (limit ' + Math.round(limit / 1024 / 1024) + 'MB)'), { code: 413 }));
         req.destroy();
         return;
       }
@@ -54,7 +54,7 @@ function readJson(req, limit = 6 * 1024 * 1024) {
   return readBody(req, limit).then((b) => {
     if (!b.length) return {};
     try { return JSON.parse(b.toString('utf8')); }
-    catch (_) { throw Object.assign(new Error('ভুল JSON'), { code: 400 }); }
+    catch (_) { throw Object.assign(new Error('Invalid JSON'), { code: 400 }); }
   });
 }
 
@@ -72,7 +72,7 @@ function streamToFile(req, dest, limit) {
     };
     req.on('data', (c) => {
       size += c.length;
-      if (size > limit) fail(Object.assign(new Error('জিপ খুব বড় (সীমা ' + Math.round(limit / 1024 / 1024) + 'MB)'), { code: 413 }));
+      if (size > limit) fail(Object.assign(new Error('Zip too large (limit ' + Math.round(limit / 1024 / 1024) + 'MB)'), { code: 413 }));
     });
     req.on('error', fail);
     out.on('error', fail);
@@ -101,17 +101,12 @@ function createApp(cfg) {
 
   const needAdmin = (req, res) => {
     if (isAdmin(req)) return true;
-    sendJson(res, 401, { error: 'অ্যাডমিন লগইন প্রয়োজন' });
+    sendJson(res, 401, { error: 'Admin login required' });
     return false;
   };
 
   const canViewSite = (req) => cfg.publicEdit || isAdmin(req);
 
-  const csrfOf = (req) => {
-    const s = sessionOf(req);
-    return s ? auth.issueSession(secret, s.u, 0.0001) : ''; // page-embedded token (short-lived, informational)
-  };
-  // পেজে বসানো টোকেন = সেশন টোকেনের সরাসরি রেফারেন্স নয়; Origin check মূল নিরাপত্তা
   const pageCsrf = (req) => {
     const s = sessionOf(req);
     return s ? `${s.i}:${s.u}` : 'public';
@@ -119,17 +114,17 @@ function createApp(cfg) {
 
   function siteBySlug(req, res, slug) {
     const site = registry.getBySlug(slug);
-    if (!site) { sendJson(res, 404, { error: 'সাইট পাওয়া যায়নি' }); return null; }
+    if (!site) { sendJson(res, 404, { error: 'Site not found' }); return null; }
     return site;
   }
 
   async function createFromInput(req, res, q) {
     if (!needAdmin(req, res)) return;
-    if (!auth.sameOriginOk(req)) return sendJson(res, 403, { error: 'অরিজিন মিলছে না' });
+    if (!auth.sameOriginOk(req)) return sendJson(res, 403, { error: 'Origin mismatch' });
 
     const slug = slugify(q.slug);
-    if (!slug || slug.length < 2) return sendJson(res, 400, { error: 'স্লাগ অবৈধ (কমপক্ষে ২ অক্ষর, a-z0-9-)' });
-    if (registry.getBySlug(slug)) return sendJson(res, 409, { error: 'এই স্লাগে সাইট আছে' });
+    if (!slug || slug.length < 2) return sendJson(res, 400, { error: 'Invalid slug (min 2 chars, a-z0-9-)' });
+    if (registry.getBySlug(slug)) return sendJson(res, 409, { error: 'A site with this slug already exists' });
 
     const sourceType = q.source || 'git';
     let source;
@@ -147,11 +142,11 @@ function createApp(cfg) {
       await readJson(req, 64 * 1024).catch(() => ({}));
       const url = String(q.url || '').trim();
       if (!/^https?:\/\/.+/.test(url) && !/^git@.+/.test(url) && !url.startsWith('/')) {
-        return sendJson(res, 400, { error: 'গিট URL দিন (https://...)' });
+        return sendJson(res, 400, { error: 'Invalid git URL (use https://...)' });
       }
       source = { type: 'git', url, branch: String(q.branch || '').trim() || null };
     } else {
-      return sendJson(res, 400, { error: 'সোর্স টাইপ হবে zip বা git' });
+      return sendJson(res, 400, { error: 'Source type must be zip or git' });
     }
 
     const id = randomId(6);
@@ -175,7 +170,7 @@ function createApp(cfg) {
     registry.put(site);
     if (tmpZip) source.path = tmpZip;
 
-    // ব্যাকগ্রাউন্ডে ডিপ্লয়
+    // deploy in background
     deploySite(cfg, registry, site, { source, dbEngine: q.db || 'none' })
       .catch((e) => console.error('deploy error', slug, e.message))
       .finally(() => { try { if (tmpZip) fs.unlinkSync(tmpZip); } catch (_) { /* ignore */ } });
@@ -206,7 +201,7 @@ function createApp(cfg) {
 
     // ---------- auth pages ----------
     if (method === 'GET' && p === '/login') {
-      if (isAdmin(req)) return sendHtml(res, 302, metaRedirect('/'));
+      if (isAdmin(req)) return send(res, 302, '', { Location: '/' });
       return sendHtml(res, 200, views.loginView({ csrf: pageCsrf(req) }));
     }
     if (method === 'POST' && p === '/login') {
@@ -214,7 +209,7 @@ function createApp(cfg) {
       const body = await readBody(req, 8192).catch(() => Buffer.alloc(0));
       const form = parseQuery('?' + body.toString('utf8'));
       const a = admin();
-      if (!a) return sendHtml(res, 500, '<p>অ্যাডমিন তৈরি হয়নি — <code>node bin/setup-admin.js</code> চালান।</p>');
+      if (!a) return sendHtml(res, 500, '<p>No admin account — run <code>node bin/setup-admin.js</code>.</p>');
       if (a.username === form.username && auth.verifyPassword(a, form.password)) {
         const tok = auth.issueSession(secret, a.username, 7);
         return send(res, 302, '', {
@@ -222,7 +217,7 @@ function createApp(cfg) {
           Location: '/',
         });
       }
-      return sendHtml(res, 401, views.loginView({ error: 'ইউজারনেম বা পাসওয়ার্ড ভুল', csrf: pageCsrf(req) }));
+      return sendHtml(res, 401, views.loginView({ error: 'Wrong username or password', csrf: pageCsrf(req) }));
     }
     if (method === 'POST' && p === '/logout') {
       const s = sessionOf(req);
@@ -285,9 +280,9 @@ function createApp(cfg) {
         try {
           const abs = safeJoin(site.appDir, q.path || '');
           if (!fs.existsSync(abs) || fs.statSync(abs).isDirectory()) {
-            return sendJson(res, 404, { error: 'ফাইল নেই' });
+            return sendJson(res, 404, { error: 'File not found' });
           }
-          if (fs.statSync(abs).size > 3 * 1024 * 1024) return sendJson(res, 413, { error: '৩MB এর বড় ফাইল এডিটযোগ্য নয়' });
+          if (fs.statSync(abs).size > 3 * 1024 * 1024) return sendJson(res, 413, { error: 'Files larger than 3MB are not editable' });
           return sendJson(res, 200, { path: q.path, content: fs.readFileSync(abs, 'utf8') });
         } catch (e) {
           return sendJson(res, 400, { error: e.message });
@@ -300,8 +295,8 @@ function createApp(cfg) {
         try {
           const abs = safeJoin(site.appDir, body.path || '');
           if (body.__delete) {
-            if (!fs.existsSync(abs)) return sendJson(res, 404, { error: 'ফাইল নেই' });
-            if (fs.statSync(abs).isDirectory()) return sendJson(res, 400, { error: 'ফোল্ডার সরাসরি মুছা যায় না' });
+            if (!fs.existsSync(abs)) return sendJson(res, 404, { error: 'File not found' });
+            if (fs.statSync(abs).isDirectory()) return sendJson(res, 400, { error: 'Folders cannot be deleted directly' });
             fs.unlinkSync(abs);
             return sendJson(res, 200, { ok: true, deleted: body.path });
           }
@@ -337,7 +332,7 @@ function createApp(cfg) {
     m = p.match(/^\/s\/([a-z0-9-]+)$/);
     if (m && method === 'GET') {
       const site = registry.getBySlug(m[1]);
-      if (!site) return sendHtml(res, 404, views.layout({ title: 'নেই', body: '<div class="card"><h1>৪০৪ — সাইট পাওয়া যায়নি</h1></div>', csrf: pageCsrf(req) }));
+      if (!site) return sendHtml(res, 404, views.layout({ title: 'Not found', body: '<div class="card"><h1>404 — site not found</h1></div>', csrf: pageCsrf(req) }));
       if (!canViewSite(req)) return send(res, 302, '', { Location: '/login' });
       const tree = fileTree(site.appDir, '');
       return sendHtml(res, 200, views.siteView({
@@ -348,8 +343,8 @@ function createApp(cfg) {
     if (p === '/favicon.ico') return send(res, 204, '');
 
     return sendHtml(res, 404, views.layout({
-      title: '৪০৪',
-      body: '<div class="card"><h1>৪০৪</h1><p class="muted">পাওয়া যায়নি — <a href="/">ড্যাশবোর্ড</a></p></div>',
+      title: '404',
+      body: '<div class="card"><h1>404</h1><p class="muted">Page not found — <a href="/">dashboard</a></p></div>',
       csrf: pageCsrf(req),
     }));
   }
@@ -359,7 +354,7 @@ function createApp(cfg) {
       await handle(req, res);
     } catch (e) {
       console.error(e);
-      if (!res.headersSent) sendJson(res, e.code && e.code < 600 ? e.code : 500, { error: e.message || 'সার্ভার সমস্যা' });
+      if (!res.headersSent) sendJson(res, e.code && e.code < 600 ? e.code : 500, { error: e.message || 'Server error' });
       else try { res.end(); } catch (_) { /* ignore */ }
     }
   };
@@ -371,10 +366,6 @@ function publicSite(s) {
     createdAt: s.createdAt, expiresAt: s.expiresAt, port: s.port,
     lastError: s.lastError || null, db: s.db ? { engine: s.db.engine } : null,
   };
-}
-
-function metaRedirect(to) {
-  return `<meta http-equiv="refresh" content="0;url=${escapeHtml(to)}">`;
 }
 
 module.exports = { createApp, publicSite };

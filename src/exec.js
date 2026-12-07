@@ -2,8 +2,8 @@
 const { spawn } = require('child_process');
 
 /**
- * কমান্ড চালানোর সেফ হেলপার।
- * dryRun হলে আসল কমান্ড চালানো হয় না, শুধু লগে "DRY-RUN" লেখা হয়।
+ * Safe command runner.
+ * In dryRun mode real commands are skipped; only a "DRY-RUN" line is logged.
  */
 function run(cmd, args, opts = {}) {
   const {
@@ -34,7 +34,7 @@ function run(cmd, args, opts = {}) {
     const onData = (buf) => {
       const s = buf.toString();
       out += s;
-      if (out.length > 400000) out = out.slice(-400000); // log আকার সীমা
+      if (out.length > 400000) out = out.slice(-400000); // cap log size
       if (onLine) {
         for (const ln of s.split('\n')) if (ln.trim() !== '') onLine(ln.replace(/\s+$/, ''));
       }
@@ -51,7 +51,7 @@ function run(cmd, args, opts = {}) {
       settled = true;
       clearTimeout(timer);
       if (code !== 0 && !allowedToFail) {
-        const err = new Error(`কমান্ড ব্যর্থ (${code}): ${display}\n${out.slice(-4000)}`);
+        const err = new Error(`Command failed (exit ${code}): ${display}\n${out.slice(-4000)}`);
         err.code = code;
         err.out = out;
         resolve({ code, out, error: err });
@@ -63,7 +63,7 @@ function run(cmd, args, opts = {}) {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      const err = new Error(`কমান্ড চালানো যায়নি: ${e.message}`);
+      const err = new Error(`Could not run command: ${e.message}`);
       if (allowedToFail) resolve({ code: -1, out: String(e.message) });
       else resolve({ code: -1, out: String(e.message), error: err });
     });
@@ -73,7 +73,7 @@ function run(cmd, args, opts = {}) {
   });
 }
 
-/** run এর মতোই, কিন্তু ব্যর্থ হলে থ্রো করে */
+/** Like run(), but throws on failure */
 async function runOrThrow(cmd, args, opts = {}) {
   const r = await run(cmd, args, opts);
   if (r.error) throw r.error;

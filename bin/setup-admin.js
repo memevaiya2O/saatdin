@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
-// অ্যাডমিন তৈরি/রিসেট: node bin/setup-admin.js [--user admin] [--pass secret]
-// --pass না দিলে র‍্যান্ডম পাসওয়ার্ড তৈরি হয় ও প্রিন্ট হয়।
+// Create/reset admin: node bin/setup-admin.js [--user admin] [--pass secret]
+// Without --pass a random password is generated and printed.
 const crypto = require('crypto');
 const { load } = require('../src/config');
 const { createAdmin } = require('../src/auth');
@@ -18,7 +18,7 @@ if (!password) {
   password = crypto.randomBytes(9).toString('base64url');
 }
 createAdmin(cfg.dataDir, username, password);
-console.log('✅ অ্যাডমিন তৈরি হয়েছে');
-console.log(`   ইউজারনেম: ${username}`);
-console.log(`   পাসওয়ার্ড: ${password}`);
-console.log('   (শুধু এখনই দেখা যাবে — নামিয়ে রাখুন)');
+console.log('✅ Admin account created');
+console.log(`   Username: ${username}`);
+console.log(`   Password: ${password}`);
+console.log('   (shown only now — write it down)');

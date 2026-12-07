@@ -97,7 +97,7 @@ function sessionFromRequest(cfg, secret, req) {
   return verify(secret, tok);
 }
 
-// লগআউট-রিভোকেশন (স্টেটলেস টোকেন নিষিদ্ধ করা)
+// Logout revocation (deny a stateless token)
 function revokedFile(dataDir) { return path.join(dataDir, 'revoked.json'); }
 
 function revoke(dataDir, payload) {
@@ -118,7 +118,7 @@ function isRevoked(dataDir, payload) {
   } catch (_) { return false; }
 }
 
-/** POST রিকোয়েস্টের জন্য সেম-অরিজিন চেক (CSRF বাঁচায়) */
+/** Same-origin check for POST requests (CSRF protection) */
 function sameOriginOk(req) {
   const origin = req.headers.origin;
   if (!origin) {

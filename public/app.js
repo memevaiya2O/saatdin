@@ -19,27 +19,27 @@
     const ct = res.headers.get('content-type') || '';
     const data = ct.includes('json') ? await res.json() : await res.text();
     if (!res.ok) {
-      const msg = (data && data.error) || (typeof data === 'string' ? data.slice(0, 300) : 'সমস্যা হয়েছে');
+      const msg = (data && data.error) || (typeof data === 'string' ? data.slice(0, 300) : 'Something went wrong');
       throw new Error(msg);
     }
     return data;
   }
 
-  function bnLeft(exp) {
+  function timeLeft(exp) {
     const ms = exp - Date.now();
-    if (ms <= 0) return '⌛ মেয়াদ শেষ';
+    if (ms <= 0) return '⌛ Expired';
     const min = Math.floor(ms / 60000);
     const d = Math.floor(min / 1440), h = Math.floor((min % 1440) / 60), m = min % 60;
     const parts = [];
-    if (d) parts.push(d + ' দিন');
-    if (h) parts.push(h + ' ঘণ্টা');
-    if (!d && m) parts.push(m + ' মিনিট');
-    return '⏳ ' + (parts.join(' ') || 'এক মিনিট') + ' বাকি';
+    if (d) parts.push(d + ' day' + (d > 1 ? 's' : ''));
+    if (h) parts.push(h + ' hour' + (h > 1 ? 's' : ''));
+    if (!d && m) parts.push(m + ' min');
+    return '⏳ ' + (parts.join(' ') || 'under a minute') + ' left';
   }
 
   // countdown
   const tick = () => $$('.countdown[data-exp]').forEach((el) => {
-    el.textContent = bnLeft(Number(el.dataset.exp));
+    el.textContent = timeLeft(Number(el.dataset.exp));
   });
   tick(); setInterval(tick, 30000);
 
@@ -97,7 +97,7 @@
       }
       const f = e.target.closest('.tree-file');
       if (!f) return;
-      if (dirty && !confirm('অসেভ করা পরিবর্তন আছে — বাদ দেবেন?')) return;
+      if (dirty && !confirm('Unsaved changes will be lost — continue?')) return;
       try {
         const d = await api(`/api/sites/${SITE.slug}/file?path=${encodeURIComponent(f.dataset.path)}`);
         curPath = d.path;
@@ -122,19 +122,19 @@
     });
 
     async function saveFile() {
-      if (!curPath) return alert('আগে একটা ফাইল বেছে নিন');
+      if (!curPath) return alert('Pick a file first');
       try {
         await api(`/api/sites/${SITE.slug}/file`, { method: 'POST', json: { path: curPath, content: code.value } });
         curContent = code.value;
         dirty = false;
-        curFile.textContent = curPath + ' ✓ সেভ হয়েছে';
-      } catch (e) { alert('সেভ ব্যর্থ: ' + e.message); }
+        curFile.textContent = curPath + ' ✓ saved';
+      } catch (e) { alert('Save failed: ' + e.message); }
     }
     $('#btn-save').addEventListener('click', saveFile);
 
     $('#btn-refresh-tree').addEventListener('click', () => loadTree().catch((e) => alert(e.message)));
     $('#btn-newfile').addEventListener('click', async () => {
-      const p = prompt('নতুন ফাইলের পাথ (যেমন: app/Models/New.php):');
+      const p = prompt('New file path (e.g. app/Models/New.php):');
       if (!p) return;
       try {
         await api(`/api/sites/${SITE.slug}/file`, { method: 'POST', json: { path: p, content: '' } });
@@ -144,12 +144,11 @@
       } catch (e) { alert(e.message); }
     });
     $('#btn-delfile').addEventListener('click', async () => {
-      if (!curPath) return alert('ফাইল বেছে নিন');
-      if (!confirm(curPath + ' মুছে ফেলবেন?')) return;
-      // delete = save-এর বিকল্প: খালি পাথ পাঠালে সার্ভার ডিলিট করবে না — সোঝা উপায়: content null
+      if (!curPath) return alert('Pick a file first');
+      if (!confirm('Delete ' + curPath + '?')) return;
       try {
         await api(`/api/sites/${SITE.slug}/file`, { method: 'POST', json: { path: curPath, __delete: true } });
-        curPath = null; code.value = ''; curFile.textContent = 'ফাইল বেছে নিন';
+        curPath = null; code.value = ''; curFile.textContent = 'Pick a file';
         await loadTree();
       } catch (e) { alert(e.message); }
     });
@@ -157,10 +156,10 @@
     // ---------- actions ----------
     async function doAction(action, extra) {
       const out = $('#action-out');
-      out.textContent = 'চালানো হচ্ছে…';
+      out.textContent = 'Running…';
       try {
         const r = await api(`/api/sites/${SITE.slug}/action`, { method: 'POST', json: Object.assign({ action }, extra || {}) });
-        out.textContent = (r.log || '') + (r.out ? '\n' + r.out : '') + (r.ok === false ? '\n❌ ' + (r.error || '') : '\n✅ ঠিক আছে');
+        out.textContent = (r.log || '') + (r.out ? '\n' + r.out : '') + (r.ok === false ? '\n❌ ' + (r.error || '') : '\n✅ done');
         out.scrollTop = out.scrollHeight;
         return r;
       } catch (e) {
@@ -176,13 +175,13 @@
       if (a) {
         if (a.dataset.admin === 'extend') {
           api(`/api/sites/${SITE.slug}/extend`, { method: 'POST', json: {} })
-            .then((s) => { alert('মেয়াদ ৭ দিন বাড়ে — শেষ: ' + new Date(s.expiresAt).toLocaleString()); location.reload(); })
+            .then((s) => { alert('Expiry extended by 7 days — now: ' + new Date(s.expiresAt).toLocaleString()); location.reload(); })
             .catch((err) => alert(err.message));
         }
         if (a.dataset.admin === 'delete') {
-          if (confirm('পুরো সাইট এখনই মুছে ফেলবেন? ফাইল, ডেটাবেজ, প্রসেস — সব। এটা ফেরানো যাবে না।')) {
+          if (confirm('Delete this site right now? Files, database, process — everything. This cannot be undone.')) {
             api(`/api/sites/${SITE.slug}/delete`, { method: 'POST', json: {} })
-              .then(() => { alert('মুছে ফেলা হচ্ছে…'); location.href = '/'; })
+              .then(() => { alert('Deleting…'); location.href = '/'; })
               .catch((err) => alert(err.message));
           }
         }
@@ -205,7 +204,7 @@
       curWhich = which;
       const t = await fetch(`/api/sites/${SITE.slug}/logs?which=${which}`).then((r) => r.text());
       const box = $('#log-out');
-      box.textContent = t || '(খালি)';
+      box.textContent = t || '(empty)';
       box.scrollTop = box.scrollHeight;
     }
     $('#log-tabs').addEventListener('click', (e) => {
@@ -220,7 +219,7 @@
     loadTree().catch(() => {});
   }
 
-  // ---------- dashboard: poll building sites ----------
+  // ---------- dashboard: poll while building ----------
   if (location.pathname === '/' && document.querySelector('.grid')) {
     setInterval(async () => {
       try {
@@ -256,7 +255,7 @@
       const logBox = $('#deploy-log');
       btn.disabled = true;
       prog.classList.remove('hidden');
-      logBox.textContent = 'প্রস্তুত হচ্ছে…';
+      logBox.textContent = 'Preparing…';
 
       try {
         const slug = slugIn.value.trim();
@@ -266,8 +265,8 @@
 
         if (sourceType === 'zip') {
           const file = $('#zip').files[0];
-          if (!file) throw new Error('জিপ ফাইল বাছুন');
-          logBox.textContent = 'আপলোড হচ্ছে… (' + Math.round(file.size / 1024) + ' KB)';
+          if (!file) throw new Error('Choose a zip file');
+          logBox.textContent = 'Uploading… (' + Math.round(file.size / 1024) + ' KB)';
           res = await fetch(`/api/sites?slug=${encodeURIComponent(slug)}&source=zip&db=${db}&runtime=${runtime}`, {
             method: 'POST',
             headers: { 'x-filename': file.name, 'x-sd-csrf': csrf, 'Content-Type': 'application/zip' },
@@ -276,12 +275,12 @@
         } else {
           const url = $('#giturl').value.trim();
           const branch = form.branch.value.trim();
-          if (!url) throw new Error('গিট URL দিন');
-          logBox.textContent = 'ক্লোন ও ডিপ্লয় শুরু…';
+          if (!url) throw new Error('Enter a git URL');
+          logBox.textContent = 'Cloning & deploying…';
           res = await api(`/api/sites?slug=${encodeURIComponent(slug)}&source=git&db=${db}&runtime=${runtime}&url=${encodeURIComponent(url)}&branch=${encodeURIComponent(branch)}`, { method: 'POST', json: {} });
         }
 
-        logBox.textContent = `সাইট তৈরি হয়েছে: http://${res.host}\nস্ট্যাটাস যাচাই হচ্ছে…`;
+        logBox.textContent = `Site created: http://${res.host}\nChecking status…`;
         pollStatus(res.slug, logBox);
       } catch (err) {
         logBox.textContent = '❌ ' + err.message;
@@ -293,13 +292,13 @@
       try {
         const s = await api(`/api/sites/${slug}/status`);
         if (s.status === 'building') {
-          logBox.textContent = `বিল্ড চলছে… (${slug})\nআরও কয়েক সেকেন্ড অপেক্ষা করুন`;
+          logBox.textContent = `Building… (${slug})\nPlease wait a few more seconds`;
           setTimeout(() => pollStatus(slug, logBox), 3000);
         } else if (s.status === 'error') {
-          logBox.textContent = '❌ ডিপ্লয় ব্যর্থ:\n' + (s.lastError || '');
+          logBox.textContent = '❌ Deploy failed:\n' + (s.lastError || '');
           $('#submit-btn').disabled = false;
         } else {
-          logBox.textContent = `✅ চালু! http://${s.host}\n৩ সেকেন্ড পর ম্যানেজ পেজে যাওয়া হবে…`;
+          logBox.textContent = `✅ Live! http://${s.host}\nOpening the manage page in 3 seconds…`;
           setTimeout(() => { location.href = '/s/' + slug; }, 3000);
         }
       } catch (e) {

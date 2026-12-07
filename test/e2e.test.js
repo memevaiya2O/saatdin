@@ -16,9 +16,9 @@ async function boot() {
   const sitesDir = mkdtemp('sd-sites-');
   const nginxDir = mkdtemp('sd-nginx-');
 
-  // সোর্স রেপো (গিট)
+  // source repo (git)
   const gitRepo = gitInit(writeFiles(mkdtemp('sd-repo-'), LARAVEL_FILES));
-  // নেক্সট জিপ
+  // next zip
   const nextDir = writeFiles(mkdtemp('sd-next-'), NEXT_FILES);
   const zipPath = makeZip(nextDir, path.join(mkdtemp('sd-zip-'), 'next.zip'));
 
@@ -67,16 +67,16 @@ test('e2e: login → git deploy (laravel) → public edit → actions → zip de
 
   res = await anon('/', { headers: { cookie } });
   assert.strictEqual(res.status, 200);
-  assert.match(await res.text(), /নতুন সাইট/);
+  assert.match(await res.text(), /New site/);
 
-  // ভুল পাসওয়ার্ড
+  // wrong password
   res = await anon('/login', {
     method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: 'username=admin&password=nope', redirect: 'manual',
   });
   assert.strictEqual(res.status, 401);
 
-  // --- git থেকে laravel ডিপ্লয় ---
+  // --- deploy laravel from git ---
   res = await anon(`/api/sites?slug=laratest&source=git&db=sqlite&runtime=auto&url=${encodeURIComponent(gitRepo)}&branch=main`, {
     method: 'POST', headers: { cookie, 'Content-Type': 'application/json' }, body: '{}',
   });
@@ -94,7 +94,7 @@ test('e2e: login → git deploy (laravel) → public edit → actions → zip de
   }, { timeout: 20000, message: 'laravel deploy timeout' });
   assert.strictEqual(site.runtime, 'laravel');
 
-  // ফাইল ও কনফিগ তৈরি হয়েছে
+  // files and config were created
   const appDirs = fs.readdirSync(sitesDir);
   assert.strictEqual(appDirs.length, 1);
   const appDir = path.join(sitesDir, appDirs[0]);
@@ -105,18 +105,18 @@ test('e2e: login → git deploy (laravel) → public edit → actions → zip de
   const conf = fs.readFileSync(path.join(nginxDir, `saatdin-${fs.readdirSync(nginxDir)[0].replace('saatdin-', '').replace('.conf', '')}.conf`), 'utf8');
   assert.match(conf, /server_name laratest\.test\.local;/);
 
-  // --- পাবলিক অ্যাক্সেস (লগইন ছাড়া) ---
+  // --- public access (no login) ---
   res = await anon('/s/laratest');
   assert.strictEqual(res.status, 200);
   const html = await res.text();
   assert.match(html, /laratest\.test\.local/);
-  assert.match(html, /এডিটর/);
+  assert.match(html, /Files \/ Editor/);
 
   res = await anon('/api/sites/laratest/file?path=artisan');
   assert.strictEqual(res.status, 200);
   assert.match((await res.json()).content, /laravel artisan/);
 
-  // ফাইল সেভ — লগইন ছাড়াই (publicEdit)
+  // save file — without login (publicEdit)
   res = await anon('/api/sites/laratest/file', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ path: 'routes/web.php', content: '<?php // edited by anyone' }),
@@ -124,12 +124,12 @@ test('e2e: login → git deploy (laravel) → public edit → actions → zip de
   assert.strictEqual(res.status, 200, await res.text());
   assert.match(fs.readFileSync(path.join(appDir, 'routes/web.php'), 'utf8'), /edited by anyone/);
 
-  // ট্রি
+  // file tree
   res = await anon('/api/sites/laratest/tree');
   const tree = await res.json();
   assert.ok(tree.tree.some((n) => n.name === 'artisan'));
 
-  // অ্যাকশন (ড্রাই-রান)
+  // action (dry-run)
   res = await anon('/api/sites/laratest/action', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ action: 'command', command: 'echo hello-from-site' }),
@@ -138,11 +138,11 @@ test('e2e: login → git deploy (laravel) → public edit → actions → zip de
   assert.strictEqual(act.ok, true, JSON.stringify(act));
   assert.match(act.log + (act.out || ''), /hello-from-site/);
 
-  // পাথ ট্রাভার্সাল ব্লক
+  // path traversal blocked
   res = await anon('/api/sites/laratest/file?path=../../etc/passwd');
   assert.strictEqual(res.status, 400);
 
-  // --- অ্যাডমিন-অনলি অ্যাকশন ---
+  // --- admin-only actions ---
   res = await anon('/api/sites/laratest/extend', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
   assert.strictEqual(res.status, 401);
   res = await anon('/api/sites/laratest/extend', {
@@ -155,7 +155,7 @@ test('e2e: login → git deploy (laravel) → public edit → actions → zip de
   const list = await res.json();
   assert.strictEqual(list.sites.length, 1);
 
-  // --- জিপ আপলোড: next.js ---
+  // --- zip upload: next.js ---
   const zipBuf = fs.readFileSync(zipPath);
   res = await anon('/api/sites?slug=nexttest&source=zip&db=none&runtime=auto', {
     method: 'POST',
@@ -176,26 +176,26 @@ test('e2e: login → git deploy (laravel) → public edit → actions → zip de
   const appDirs2 = fs.readdirSync(sitesDir);
   assert.strictEqual(appDirs2.length, 2);
 
-  // ড্যাশবোর্ডে দুটো
+  // both on dashboard
   res = await anon('/', { headers: { cookie } });
   const dash = await res.text();
   assert.match(dash, /laratest/);
   assert.match(dash, /nexttest/);
 
-  // ডুপ্লিকেট স্লাগ
+  // duplicate slug
   res = await anon('/api/sites?slug=laratest&source=git&url=x', {
     method: 'POST', headers: { cookie, 'Content-Type': 'application/json' }, body: '{}',
   });
   assert.strictEqual(res.status, 409);
 
-  // লগআউট — কুকি ক্লিয়ার হয় (stateless টোকেন: ব্রাউজার কুকি মুছে গেলেই শেষ)
+  // logout — cookie cleared (stateless token ends when the browser cookie is gone)
   res = await anon('/logout', { method: 'POST', redirect: 'manual', headers: { cookie } });
   assert.strictEqual(res.status, 302);
   const setCookie = (typeof res.headers.getSetCookie === 'function' && res.headers.getSetCookie()[0]) || res.headers.get('set-cookie') || '';
   assert.match(setCookie, /sd_session=;/);
-  res = await anon('/', { redirect: 'manual' }); // কুকি ছাড়া
+  res = await anon('/', { redirect: 'manual' }); // without cookie
   assert.strictEqual(res.status, 302);
-  res = await anon('/', { redirect: 'manual', headers: { cookie } }); // পুরনো টোকেনও রিভোকড
+  res = await anon('/', { redirect: 'manual', headers: { cookie } }); // old token also revoked
   assert.strictEqual(res.status, 302);
 
   void dataDir;

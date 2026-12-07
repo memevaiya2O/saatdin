@@ -1,162 +1,164 @@
-# 📚 SaatDin — বিস্তারিত সেটআপ গাইড
+# 📚 SaatDin — detailed setup guide
 
-## ১. ইনস্টলের আগে
+## 1. Before you install
 
-### ডোমেইন ও DNS
+### Domain & DNS
 
-তোমার VPS-এ যে ডোমেইন আছে (যেমন `example.com`), রেজিস্ট্রারে এই রেকর্রগুলো দাও:
+For the domain on your VPS (e.g. `example.com`), create these records at your registrar:
 
-| টাইপ | নাম | ভ্যালু |
+| Type | Name | Value |
 |---|---|---|
-| A | `@` | VPS-এর IP |
-| A | `panel` | VPS-এর IP |
-| A | `*` (wildcard) | VPS-এর IP |
+| A | `@` | VPS IP |
+| A | `panel` | VPS IP |
+| A | `*` (wildcard) | VPS IP |
 
-- `*` রেকর্ড দিলে যেকোনো সাইট (`my-app.example.com`, `demo.example.com`) কাজ করবে — **এটা আবশ্যক**।
-- Cloudflare ব্যবহার করলে: DNS → Records → Add → `A`, Name `*`, IPv4 = VPS IP, **Proxy off** (কমডি প্রকাশিত) রাখো — proxy চালু রাখলে ওয়েবসকেট/সব পোর্ট কাজ করবে না।
+- The `*` record makes any site (`my-app.example.com`, `demo.example.com`) work — **required**.
+- Using Cloudflare? DNS → Records → Add → `A`, Name `*`, IPv4 = VPS IP, **Proxy off** (DNS only) — with the proxy on, websockets and non-standard ports may break.
 
-### VPS তৈরি
+### VPS
 
 ```bash
-# রিপো ক্লোন
 git clone https://github.com/user/saatdin.git && cd saatdin
 sudo bash install.sh --domain example.com
 ```
 
-ঐচ্ছিক ফ্ল্যাগ:
+Optional flags:
 
 ```bash
 sudo bash install.sh --domain example.com --panel-host dash.example.com --expiry 7 --port 3400
 ```
 
-ইনস্টলার শেষে সামারি প্রিন্ট হবে — তাতে **অ্যাডমিন পাসওয়ার্ড** থাকবে। সেটা এখনই কপি করে রাখো (পরে পাওয়া যাবে না)।
+At the end the installer prints a summary — including the **admin password**.
+Copy it now (it cannot be recovered later).
 
-## ২. ইনস্টল যা তৈরি করে
+## 2. What the installer creates
 
-| জিনিস | লোকেশন |
+| Thing | Location |
 |---|---|
-| প্যানেল কোড + ডেটা | `/var/saatdin/panel/` |
-| সাইটের ফাইল | `/var/saatdin/sites/<id>/` |
-| nginx কনফিগ (প্যানেল লেখে) | `/var/saatdin/nginx/saatdin-*.conf` |
-| ডিপ্লয় লগ | `/var/saatdin/panel/data/logs/` |
-| php-fpm পুল (সব সাইটের জন্য এক) | `/etc/php/<ver>/fpm/pool.d/saatdin.conf` → `/run/php/saatdin.sock` |
-| systemd সার্ভিস | `saatdin-panel.service` |
-| মেয়াদ চেক ক্রন (১৫ মিনিট) | `/etc/cron.d/saatdin` |
-| sudoers (nginx রিলোড অনুমতি) | `/etc/sudoers.d/saatdin` |
-| ডাটাবেজ অ্যাডমিন | MariaDB/PostgreSQL: `saatdin_admin` (পাস config.json-এ) |
+| Panel code + data | `/var/saatdin/panel/` |
+| Site files | `/var/saatdin/sites/<id>/` |
+| nginx configs (written by the panel) | `/var/saatdin/nginx/saatdin-*.conf` |
+| Deploy logs | `/var/saatdin/panel/data/logs/` |
+| php-fpm pool (one shared pool for all sites) | `/etc/php/<ver>/fpm/pool.d/saatdin.conf` → `/run/php/saatdin.sock` |
+| systemd service | `saatdin-panel.service` |
+| Expiry cron (every 15 min) | `/etc/cron.d/saatdin` |
+| sudoers (nginx reload permission) | `/etc/sudoers.d/saatdin` |
+| Database admins | MariaDB/PostgreSQL: `saatdin_admin` (password in config.json) |
 
-ইউজার: **`saatdin`** — প্যানেল, সাইটের ফাইল, pm2 প্রসেস সব এই ইউজারে চলে। nginx/php-fpm `www-data` হিসেবে পড়ে (সেটগিড পারমিশন দিয়ে)।
+User: **`saatdin`** — the panel, site files and pm2 processes all run as this user.
+nginx/php-fpm read as `www-data` (setgid permissions).
 
-## ৩. প্রথম ডিপ্লয়
+## 3. First deploy
 
-1. `http://panel.example.com` (বা `http://VPS_IP/`) → লগইন
-2. **＋ নতুন সাইট** → স্লাগ → সোর্স → ডেটাবেজ → ডিপ্লয়
-3. ডিপ্লয় লগ লাইভ দেখা যাবে; শেষ হলে সাইট পেজে রিডাইরেক্ট হবে
+1. `http://panel.example.com` (or `http://VPS_IP/`) → log in
+2. **＋ New site** → slug → source → database → deploy
+3. The deploy log streams live; when done you are redirected to the site page
 
-### সোর্স থেকে কী চেনা হয়
+### What is detected from the source
 
-| ফাইল থাকলে | রানটাইম |
+| Files present | Runtime |
 |---|---|
 | `artisan` + `composer.json` | Laravel |
-| `composer.json` বা `index.php` | PHP |
+| `composer.json` or `index.php` | PHP |
 | `package.json` + `next` | Next.js |
 | `package.json` + `scripts.start` | Node.js |
 
-`vendor/` বা `node_modules/` জিপে না রাখাই ভালো — সার্ভারেই ইনস্টল হয় (আরও ছোট আপলোড, সঠিক আর্কিটেকচার)।
+Keep `vendor/` and `node_modules/` **out** of the zip — they are installed on the server (smaller upload, correct architecture).
 
-### Laravel ডিপ্লয়ে যা অটো-হয়
+### What happens automatically for Laravel
 
 ```
 composer install --no-dev
-.env তৈরি (APP_URL, DB ক্রেডেনশিয়াল বসানো)
+.env created (APP_URL, DB credentials injected)
 php artisan key:generate --force
-php artisan migrate --force      (মাইগ্রেশন থাকলে)
+php artisan migrate --force      (if migrations exist)
 php artisan storage:link
 chmod -R ug+rw storage bootstrap/cache
 ```
 
-সমস্যা হলে **টুলস → কমান্ড** বক্সে নিজে চালান: `php artisan migrate:status` ইত্যাদি।
+If something fails, use **Tools → command box** to run things manually:
+`php artisan migrate:status`, etc.
 
-### Node/Next ডিপ্লয়ে
+### For Node/Next deploys
 
 ```
 npm install
-npm run build        (Next.js — ব্যর্থ হলে এডিটরে কোড ঠিক করে টুলস থেকে আবার 🏗 বিল্ড)
+npm run build        (Next.js — if it fails, fix the code in the editor and press 🏗 Build again)
 pm2 start → PORT=81xx, HOSTNAME=0.0.0.0
 ```
 
-## ৪. সাইট ম্যানেজমেন্ট
+## 4. Site management
 
-সাইট পেজের চার ট্যাব:
+Four tabs on a site page:
 
-- **✏️ ফাইল / এডিটর** — বাঁ পাশে ট্রি, ডানে এডিটর। `Ctrl+S` সেভ। `＋ ফাইল` নতুন ফাইল বানায়। `node_modules`, `.git`, `vendor` ডিফল্টে লুকানো (স্ট্যাটাস বারে নয় — পরের আপডেটে টগল)।
-- **🛠 টুলস** — রিস্টার্ট/স্টপ/স্টার্ট/বিল্ড/ইনস্টল/মাইগ্রেট বোতাম + ফ্রি কমান্ড রানার (cwd = সাইটের রুট)
-- **📜 লগ** — ডিপ্লয় / রানটাইম / nginx অ্যাক্সেস
-- **ℹ️ তথ্য** — URL, পোর্ট, DB পাসওয়ার্ড, মেয়াদ; অ্যাডমিনের জন্য **＋৭ দিন** ও **🗑 ডিলিট**
+- **✏️ Files / Editor** — tree on the left, editor on the right. `Ctrl+S` saves. `＋ File` creates a file. `node_modules`, `.git`, `vendor` are hidden by default.
+- **🛠 Tools & Run** — restart/stop/start/build/install/migrate buttons + a free command runner (cwd = site root)
+- **📜 Logs** — deploy / runtime / nginx access
+- **ℹ️ Info** — URL, port, DB password, expiry; admins also get **＋7 days** and **🗑 Delete**
 
-### কে কী করতে পারে
+### Who can do what
 
-| কাজ | অ্যাডমিন | লিংক-পাওয়া যে কেউ (`publicEdit: true`) |
+| Action | Admin | Anyone with the link (`publicEdit: true`) |
 |---|---|---|
-| সাইট তৈরি / ডিলিট / মেয়াদ বাড়ানো | ✅ | ❌ |
-| ফাইল এডিট / সেভ / ডিলিট | ✅ | ✅ |
-| কমান্ড রান / রিস্টার্ট / বিল্ড | ✅ | ✅ |
-| লগ দেখা | ✅ | ✅ |
+| Create / delete / extend site | ✅ | ❌ |
+| Edit / save / delete files | ✅ | ✅ |
+| Run commands / restart / build | ✅ | ✅ |
+| View logs | ✅ | ✅ |
 
-`publicEdit: false` করলে সব সাইট-পেজ লগইন ছাড়া খুলবে না।
+Set `"publicEdit": false` and every site page requires login.
 
-## ৫. HTTPS (ঐচ্ছিক)
+## 5. HTTPS (optional)
 
-সিম্পল ক্লাস্টার-সার্টিফিকেট দিয়ে (সব সাইট একসাথে):
+Simple certificate for everything at once:
 
 ```bash
 sudo apt install certbot python3-certbot-nginx
 sudo certbot --nginx -d panel.example.com -d '*.example.com'
 ```
 
-Wildcard-এর জন্য DNS-01 চ্যালেঞ্জ লাগে (রেজিস্ট্রারের API টোকেন) — Cloudflare:
+Wildcards need a DNS-01 challenge (registrar API token). With Cloudflare:
 
 ```bash
 sudo apt install python3-certbot-dns-cloudflare
-# cloudflare.ini বানাও, তারপর:
+# create cloudflare.ini, then:
 sudo certbot certonly --dns-cloudflare \
   -d example.com -d '*.example.com' \
   --dns-cloudflare-credentials ~/.secrets/cloudflare.ini
 ```
 
-সার্ট পাওয়ার পর nginx ভহোস্টগুলোতে 443 + ssl বসাতে হবে (পরের আপডেটে প্যানেল থেকেই অটো হবে)।
+After you have the cert, add 443 + ssl to the nginx vhosts (planned to become automatic in a future update).
 
-## ৬. ট্রাবলশুটিং
+## 6. Troubleshooting
 
-| সমস্যা | সমাধান |
+| Problem | Fix |
 |---|---|
-| সাইট খুলছে না (404) | `curl -H "Host: slug.example.com" http://VPS_IP/` — কি রেসপন্স আসছে? `ls /var/saatdin/nginx/` — কনফিগ আছে? `sudo nginx -t` |
-| সাইট 502 (Node) | `pm2 logs sd-<id>`; `pm2 list`; পোর্ট ঠিক আছে কিনা `ss -lntp \| grep 81` |
-| Laravel 500 | সাইটের `storage/logs/laravel.log` দেখো; টুলস থেকে `php artisan route:list` চালাও |
-| composer/npm পাওয়া যায় না | `sudo -u saatdin which composer npm` — PATH: systemd ইউনিটে `Environment=PATH` যোগ করো |
-| `sudo nginx -t` বলে password চাইছে | `/etc/sudoers.d/saatdin` আছে কিনা দেখো, `visudo -cf` দিয়ে যাচাই |
-| সাইট মুছে যায় না | `tail -f /var/saatdin/logs/prune.log` — ক্রন চলছে কিনা `grep saatdin /var/log/syslog` |
-| RAM শেষ হচ্ছে | `pm2 list` → অনাবশ্যক প্রসেস `pm2 delete`; php-fpm `pm.max_children` কমাও |
-| প্যানেল খুলছে না | `journalctl -u saatdin-panel -n 50` |
+| Site not opening (404) | `curl -H "Host: slug.example.com" http://VPS_IP/` — any response? `ls /var/saatdin/nginx/` — config there? `sudo nginx -t` |
+| Site 502 (Node) | `pm2 logs sd-<id>`; `pm2 list`; check the port with `ss -lntp \| grep 81` |
+| Laravel 500 | check the site's `storage/logs/laravel.log`; run `php artisan route:list` from Tools |
+| composer/npm not found | `sudo -u saatdin which composer npm` — add `Environment=PATH` to the systemd unit |
+| `sudo nginx -t` asks for a password | check `/etc/sudoers.d/saatdin`, validate with `visudo -cf` |
+| Sites not deleted | `tail -f /var/saatdin/logs/prune.log` — is cron running? `grep saatdin /var/log/syslog` |
+| Out of RAM | `pm2 list` → `pm2 delete` unneeded processes; lower `pm.max_children` in php-fpm |
+| Panel down | `journalctl -u saatdin-panel -n 50` |
 
-## ৭. ব্যাকআপ ও আপগ্রেড
+## 7. Backup & upgrade
 
 ```bash
-# ব্যাকআপ (সব সাইট + প্যানেল ডেটা)
+# backup (all sites + panel data)
 sudo tar czf /root/saatdin-backup.tgz /var/saatdin
 
-# আপগ্রেড (কোড নতুন, ডেটা-কনফিগ অক্ষত)
+# upgrade (new code, keep data/config)
 sudo rsync -a --delete --exclude data/ --exclude config.json \
   ./ /var/saatdin/panel/
 sudo systemctl restart saatdin-panel
 ```
 
-ডেটাবেজ ব্যাকআপ: `mysqldump --all-databases` / `pg_dumpall` ক্রনে যোগ করা যায়।
+Database backups: add `mysqldump --all-databases` / `pg_dumpall` to a cron.
 
-## ৮. পরিকল্পিত রোডম্যাপ
+## 8. Planned roadmap
 
-- [ ] wildcard HTTPS অটো-বিল্ড
-- [ ] ফাইল ট্রিতে hidden ফাইল টগল (`.env` দেখা/লুকানো)
-- [ ] প্রতি-সাইট রিসোর্স লিমিট (CPU/RAM cgroup)
-- [ ] সাইট ক্লোন/টেমপ্লেট লাইব্রেরি
-- [ ] সোশ্যাল/রিভিউ লেয়ার (প্রয়োজন হলে)
+- [ ] Automatic wildcard HTTPS
+- [ ] Hidden-file toggle in the file tree (show/hide `.env`)
+- [ ] Per-site resource limits (CPU/RAM cgroups)
+- [ ] Site template library / cloning
+- [ ] Social/review layer (if ever needed)

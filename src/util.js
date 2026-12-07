@@ -18,7 +18,7 @@ function randomId(bytes = 4) {
 }
 
 function randomPassword(len = 20) {
-  // url-safe password usable in .env / SQL without quoting issues
+  // URL/SQL-safe password for .env files
   return crypto.randomBytes(len).toString('base64url').replace(/[._-]/g, '').slice(0, len);
 }
 
@@ -40,18 +40,18 @@ function formatBytes(n) {
   return `${v.toFixed(v < 10 && i > 0 ? 1 : 0)} ${u[i]}`;
 }
 
-function bnDuration(ms) {
-  // human duration in Bengali-ish compact form: ৪ দিন ৩ ঘণ্টা
-  if (ms <= 0) return 'মেয়াদ শেষ';
+function humanDuration(ms) {
+  // e.g. "4 days 3 hours" / "expired"
+  if (ms <= 0) return 'expired';
   const min = Math.floor(ms / 60000);
   const d = Math.floor(min / 1440);
   const h = Math.floor((min % 1440) / 60);
   const m = min % 60;
   const parts = [];
-  if (d > 0) parts.push(`${d} দিন`);
-  if (h > 0) parts.push(`${h} ঘণ্টা`);
-  if (d === 0 && m > 0) parts.push(`${m} মিনিট`);
-  return parts.join(' ') || 'এক মিনিটের মধ্যে';
+  if (d > 0) parts.push(`${d} day${d > 1 ? 's' : ''}`);
+  if (h > 0) parts.push(`${h} hour${h > 1 ? 's' : ''}`);
+  if (d === 0 && m > 0) parts.push(`${m} min`);
+  return parts.join(' ') || 'under a minute';
 }
 
 function isoish(ts) {
@@ -63,7 +63,7 @@ function safeJoin(root, rel) {
   const r = path.resolve(root);
   const target = path.resolve(r, String(rel || ''));
   if (target !== r && !target.startsWith(r + path.sep)) {
-    throw new Error('অনুমতি নেই: পাথ সাইটের বাইরে');
+    throw new Error('Access denied: path is outside the site');
   }
   return target;
 }
@@ -94,5 +94,5 @@ function parseQuery(url) {
 
 module.exports = {
   slugify, randomId, randomPassword, escapeHtml, formatBytes,
-  bnDuration, isoish, safeJoin, atomicWriteFileSync, sleep, parseQuery,
+  humanDuration, isoish, safeJoin, atomicWriteFileSync, sleep, parseQuery,
 };

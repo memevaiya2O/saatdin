@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const { slugify, safeJoin, parseQuery, bnDuration, escapeHtml } = require('../src/util');
+const { slugify, safeJoin, parseQuery, humanDuration, escapeHtml } = require('../src/util');
 const { siteHost } = require('../src/config');
 
 test('slugify', () => {
@@ -24,9 +24,10 @@ test('parseQuery', () => {
   assert.strictEqual(q.url, 'https://a.b/c');
 });
 
-test('bnDuration', () => {
-  assert.strictEqual(bnDuration(-1), 'মেয়াদ শেষ');
-  assert.match(bnDuration(3 * 86400000 + 2 * 3600000), /৩ দিন|3 দিন/);
+test('humanDuration', () => {
+  assert.strictEqual(humanDuration(-1), 'expired');
+  assert.match(humanDuration(3 * 86400000 + 2 * 3600000), /3 days 2 hours/);
+  assert.match(humanDuration(45 * 60000), /45 min/);
 });
 
 test('escapeHtml', () => {

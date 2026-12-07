@@ -5,8 +5,8 @@ const { run } = require('./exec');
 const { nodeStartSpec } = require('./deploy');
 
 /**
- * সাইট সম্পর্কিত রিয়েল-টাইম অ্যাকশন: স্টার্ট/স্টপ/রিস্টার্ট/বিল্ড/কমান্ড
- * সবই site.appDir-এ চলে (saatdin ইউজার)।
+ * Real-time site actions: start/stop/restart/build/command.
+ * All run as the panel user inside site.appDir.
  */
 function pm2Name(site) { return `sd-${site.id}`; }
 
@@ -26,11 +26,11 @@ async function siteAction(cfg, registry, site, action, payload = {}, log = () =>
     case 'restart': {
       if (isNode) {
         await pm2(['restart', pm2Name(site), '--update-env']);
-        log('প্রসেস রিস্টার্ট হয়েছে');
+        log('Process restarted');
         registry.update(site.id, { status: 'running' });
       } else {
         await reloadFpm(log, dry, cfg);
-        log('PHP-FPM রিলোড হয়েছে (লারাভেল/পিএইচপি সাইট রিফ্রেশ)');
+        log('PHP-FPM reloaded (PHP/Laravel site refreshed)');
       }
       return { ok: true };
     }
@@ -38,9 +38,9 @@ async function siteAction(cfg, registry, site, action, payload = {}, log = () =>
       if (isNode) {
         await pm2(['stop', pm2Name(site)]);
         registry.update(site.id, { status: 'stopped' });
-        log('সাইট বন্ধ');
+        log('Site stopped');
       } else {
-        log('পিএইচপি সাইটের জন্য আলাদা প্রসেস নেই — nginx কনফিগ সরিয়ে বন্ধ করা যায় (ড্যাশবোর্ড থেকে ডিলিট)');
+        log('PHP sites have no separate process — use Delete from the dashboard to take it down');
       }
       return { ok: true };
     }
@@ -48,17 +48,17 @@ async function siteAction(cfg, registry, site, action, payload = {}, log = () =>
       if (isNode) {
         await pm2(['start', pm2Name(site), '--update-env']);
         registry.update(site.id, { status: 'running' });
-        log('সাইট চালু');
+        log('Site started');
       } else {
-        log('পিএইচপি সাইট সবসময় nginx-এর মাধ্যমে চলে');
+        log('PHP sites are always served through nginx');
       }
       return { ok: true };
     }
     case 'build': {
-      if (!isNode) return { ok: false, error: 'বিল্ড শুধু Node/Next সাইটের জন্য' };
+      if (!isNode) return { ok: false, error: 'Build is only for Node/Next sites' };
       const spec = nodeStartSpec(cfg, site);
       const isNext = site.runtime === 'next';
-      log(isNext ? 'next build শুরু...' : 'npm run build শুরু...');
+      log(isNext ? 'next build started...' : 'npm run build started...');
       const r = await run(cfg.npmBin, ['run', 'build'], {
         cwd: site.appDir, dryRun: dry,
         env: Object.assign({ NODE_ENV: 'production', PORT: String(site.port), HOSTNAME: '0.0.0.0' }, spec ? spec.env : {}),
@@ -69,7 +69,7 @@ async function siteAction(cfg, registry, site, action, payload = {}, log = () =>
       return { ok: true, out: r.out.slice(-3000) };
     }
     case 'install': {
-      log('ইনস্টল চালানো হচ্ছে...');
+      log('Running install...');
       if (site.runtime === 'php' || site.runtime === 'laravel') {
         const r = await run(cfg.composerBin, ['install', '--no-dev', '--no-interaction', '--optimize-autoloader', '--no-progress'], {
           cwd: site.appDir, dryRun: dry, onLine: log, timeoutMs: 12 * 60 * 1000, allowedToFail: true,
@@ -94,7 +94,7 @@ async function siteAction(cfg, registry, site, action, payload = {}, log = () =>
       const results = [];
       for (const a of [['cache:clear'], ['config:clear'], ['route:clear'], ['view:clear']]) {
         const r = await artisan(a);
-        results.push(`${a[0]}: ${r.error ? 'ব্যর্থ' : 'ঠিক আছে'}`);
+        results.push(`${a[0]}: ${r.error ? 'failed' : 'ok'}`);
       }
       const out = results.join('\n');
       log(out);
@@ -102,8 +102,8 @@ async function siteAction(cfg, registry, site, action, payload = {}, log = () =>
     }
     case 'command': {
       const cmd = String(payload.command || '').trim();
-      if (!cmd) return { ok: false, error: 'কমান্ড খালি' };
-      if (cmd.length > 500) return { ok: false, error: 'কমান্ড খুব বড়' };
+      if (!cmd) return { ok: false, error: 'Empty command' };
+      if (cmd.length > 500) return { ok: false, error: 'Command too long' };
       log(`$ ${cmd}`);
       const r = await run('bash', ['-lc', cmd], {
         cwd: site.appDir, dryRun: dry, onLine: log, timeoutMs: 3 * 60 * 1000, allowedToFail: true,
@@ -111,7 +111,7 @@ async function siteAction(cfg, registry, site, action, payload = {}, log = () =>
       return { ok: !r.error, out: (r.out || '').slice(-6000), code: r.code };
     }
     default:
-      return { ok: false, error: `অজানা অ্যাকশন: ${action}` };
+      return { ok: false, error: `Unknown action: ${action}` };
   }
 }
 
@@ -121,7 +121,7 @@ async function reloadFpm(log, dry, cfg) {
   const r = await run('sudo', ['-n', 'systemctl', 'reload', unit], { onLine: log, allowedToFail: true });
   if (r.error || r.code !== 0) {
     const r2 = await run('sudo', ['-n', 'service', unit, 'reload'], { onLine: log, allowedToFail: true });
-    if (r2.code !== 0) log(`⚠️ ${unit} রিলোড হয়নি (ইনস্টল স্ক্রিপ্ট দেখুন)`);
+    if (r2.code !== 0) log(`⚠️ ${unit} reload failed (check the install script)`);
   }
 }
 
@@ -136,7 +136,7 @@ function readTail(file, maxLines = 200, maxBytes = 120000) {
     const lines = buf.toString('utf8').split('\n');
     return lines.slice(-maxLines).join('\n');
   } catch (_) {
-    return '(লগ পাওয়া যায়নি)';
+    return '(log not found)';
   }
 }
 

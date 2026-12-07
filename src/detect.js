@@ -5,7 +5,7 @@ const path = require('path');
 const HIDDEN_DIRS = new Set(['node_modules', '.git', 'vendor', '.next', '.cache', 'storage/framework/cache']);
 
 /**
- * প্রজেক্টের টাইপ শনাধন:
+ * Detect project type:
  *   laravel | php | next | node | unknown
  */
 function detectRuntime(root) {
@@ -39,7 +39,7 @@ function hasMigrations(root) {
   } catch (_) { return false; }
 }
 
-/** ফাইল ট্রি (এডিটরের জন্য) */
+/** File tree (for the editor) */
 function fileTree(root, rel = '', { showHidden = false, depth = 0, maxDepth = 8 } = {}) {
   const abs = path.join(root, rel);
   let entries;

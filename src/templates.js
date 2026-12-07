@@ -1,6 +1,6 @@
 'use strict';
 
-/** nginx / .env টেমপ্লেট রেন্ডার */
+/** Render nginx / .env templates */
 
 function nginxPhp(site, cfg) {
   const root = site.runtime === 'laravel' ? `${site.appDir}/public` : site.docRoot;
@@ -68,7 +68,7 @@ function renderNginx(site, cfg) {
     : nginxProxy(site);
 }
 
-/** Laravel/PHP .env — আগে থেকে থাকলে মার্জ, না থাকলে নতুন */
+/** Laravel/PHP .env — merge into existing, or create new */
 function renderEnv(site, dbInfo) {
   const existing = site.envExisting || '';
   const lines = existing.split('\n');
@@ -77,7 +77,7 @@ function renderEnv(site, dbInfo) {
   for (const ln of lines) {
     const m = ln.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$/);
     if (m) { map.set(m[1], m[2]); order.push(m[1]); }
-    else order.push(null); // comment/blank preserve
+    else order.push(null); // keep placeholder for comments/blanks
   }
 
   const set = (k, v) => {
@@ -104,11 +104,11 @@ function renderEnv(site, dbInfo) {
   const out = [];
   const seen = new Set();
   for (const k of order) {
-    if (k === null) { out.push(''); continue; } // আসল লাইন মুছে দিচ্ছি না — comment আলাদা হ্যান্ডল
+    if (k === null) { out.push(''); continue; } // comments handled separately below
     seen.add(k);
     out.push(`${k}=${map.get(k)}`);
   }
-  // comment/blank lines ফিরিয়ে আনা (সহজভাবে: existing comments রাখা)
+  // re-attach original comment/blank lines at the top
   const comments = lines.filter((l) => l.trim() === '' || l.trim().startsWith('#'));
   const body = out.filter((l) => l !== '').join('\n');
   return [...comments, body, ''].join('\n');

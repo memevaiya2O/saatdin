@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # ============================================================
-# SaatDin — VPS প্রোভিশনিং স্ক্রিপ্ট
-# সাপোর্ট: Ubuntu 22.04/24.04, Debian 12/13
-# চালান:  sudo bash install.sh --domain example.com
-# ঐচ্ছিক:  --panel-host panel.example.com  --expiry 7
+# SaatDin — VPS provisioning script
+# Supports: Ubuntu 22.04/24.04, Debian 12/13
+# Run:    sudo bash install.sh --domain example.com
+# Optional: --panel-host panel.example.com  --expiry 7
 # ============================================================
 set -euo pipefail
 
@@ -19,18 +19,18 @@ while [[ $# -gt 0 ]]; do
     --expiry) EXPIRY="$2"; shift 2 ;;
     --port) PANEL_PORT="$2"; shift 2 ;;
     -h|--help) grep '^#' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    *) echo "অজানা অপশন: $1"; exit 1 ;;
+    *) echo "Unknown option: $1"; exit 1 ;;
   esac
 done
 
 if [[ $EUID -ne 0 ]]; then
-  echo "❌ এটা root হিসেবে চালাতে হবে:  sudo bash install.sh --domain yourdomain.com"
+  echo "❌ Must run as root:  sudo bash install.sh --domain yourdomain.com"
   exit 1
 fi
 
 if [[ -z "$DOMAIN" ]]; then
-  read -rp "আপনার ডোমেইন (যেমন example.com): " DOMAIN
-  [[ -z "$DOMAIN" ]] && { echo "❌ ডোমেইন ছাড়া সম্ভব না"; exit 1; }
+  read -rp "Your domain (e.g. example.com): " DOMAIN
+  [[ -z "$DOMAIN" ]] && { echo "❌ A domain is required"; exit 1; }
 fi
 if [[ -z "$PANEL_HOST" ]]; then PANEL_HOST="panel.$DOMAIN"; fi
 
@@ -40,16 +40,16 @@ PANEL_DIR="$INSTALL_DIR/panel"
 PHP_VER="$(php -r 'echo PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION;' 2>/dev/null || true)"
 
 echo "=============================================="
-echo " ☀️  SaatDin ইনস্টল হচ্ছে"
-echo "   ডোমেইন : $DOMAIN"
-echo "   প্যানেল: http://$PANEL_HOST  (port $PANEL_PORT)"
-echo "   মেয়াদ  : $EXPIRY দিন"
+echo " ☀️  Installing SaatDin"
+echo "   Domain : $DOMAIN"
+echo "   Panel  : http://$PANEL_HOST  (port $PANEL_PORT)"
+echo "   Expiry : $EXPIRY days"
 echo "=============================================="
 
 export DEBIAN_FRONTEND=noninteractive
 
-# ---------- 1) প্যাকেজ ----------
-echo "▶ প্যাকেজ ইনস্টল (nginx, php, node, mariadb, postgresql...)"
+# ---------- 1) packages ----------
+echo "▶ Installing packages (nginx, php, node, mariadb, postgresql...)"
 apt-get update -qq
 apt-get install -y -qq \
   nginx git unzip curl ca-certificates ufw \
@@ -62,42 +62,42 @@ PHP_VER="$(php -r 'echo PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION;')"
 PHP_FPM_UNIT="php${PHP_VER}-fpm"
 echo "   PHP version: $PHP_VER (fpm unit: $PHP_FPM_UNIT)"
 
-# Node.js ≥18 (না থাকলে/পুরনো হলে NodeSource 20.x)
+# Node.js ≥18 (install NodeSource 20.x if missing/old)
 NODE_OK=0
 if command -v node >/dev/null 2>&1; then
   NODE_MAJOR="$(node -v | sed 's/^v//' | cut -d. -f1)"
   [[ "$NODE_MAJOR" -ge 18 ]] && NODE_OK=1
 fi
 if [[ $NODE_OK -eq 0 ]]; then
-  echo "▶ Node.js 20.x ইনস্টল হচ্ছে..."
+  echo "▶ Installing Node.js 20.x..."
   curl -fsSL https://deb.nodesource.com/setup_20.x | bash - >/dev/null 2>&1
   apt-get install -y -qq nodejs 2>&1 | tail -2
 fi
 echo "   Node: $(node -v)  npm: $(npm -v)"
 
-echo "▶ pm2 ইনস্টল হচ্ছে..."
+echo "▶ Installing pm2..."
 npm i -g pm2 >/dev/null 2>&1 || true
 
-# ---------- 2) ইউজার ও ডিরেক্টরি ----------
-echo "▶ saatdin ইউজার ও ডিরেক্টরি"
+# ---------- 2) user & directories ----------
+echo "▶ Creating saatdin user and directories"
 id -u saatdin >/dev/null 2>&1 || useradd -m -d "$INSTALL_DIR" -s /bin/bash saatdin
 usermod -aG www-data saatdin || true
 mkdir -p "$PANEL_DIR" "$INSTALL_DIR/sites" "$INSTALL_DIR/logs"
 chown -R saatdin:saatdin "$INSTALL_DIR"
-# সেটগিড: নতুন ফাইলের গ্রুপ www-data থাকবে (nginx/php পড়তে-লিখতে পারবে)
+# setgid: new files inherit group www-data (so nginx/php can read+write)
 chown saatdin:www-data "$INSTALL_DIR/sites"
 chmod 2775 "$INSTALL_DIR/sites"
 
-# ---------- 3) প্যানেল কপি ----------
-echo "▶ প্যানেল ফাইল কপি হচ্ছে → $PANEL_DIR"
+# ---------- 3) copy panel ----------
+echo "▶ Copying panel files → $PANEL_DIR"
 rsync -a --delete \
   --exclude 'data/' --exclude 'config.json' --exclude 'node_modules/' \
   --exclude '.git/' --exclude '*.log' \
   "$REPO_DIR/" "$PANEL_DIR/"
 
-# ---------- 4) কনফিগ ----------
+# ---------- 4) config ----------
 if [[ ! -f "$PANEL_DIR/config.json" ]]; then
-  echo "▶ config.json তৈরি"
+  echo "▶ Creating config.json"
   cat > "$PANEL_DIR/config.json" <<JSON
 {
   "baseDomain": "$DOMAIN",
@@ -120,8 +120,8 @@ if [[ ! -f "$PANEL_DIR/config.json" ]]; then
 JSON
 fi
 
-# ---------- 5) ডেটাবেজ অ্যাডমিন ----------
-echo "▶ MariaDB সেটআপ"
+# ---------- 5) database admins ----------
+echo "▶ Setting up MariaDB"
 systemctl enable --now mariadb >/dev/null 2>&1 || service mariadb start
 MYSQL_PASS="$(grep -o '"password": "[^"]*"' "$PANEL_DIR/config.json" | head -1 | sed 's/.*: "//;s/"//' || true)"
 if [[ "$MYSQL_PASS" == "MYSQL_PASS" || -z "$MYSQL_PASS" ]]; then
@@ -139,9 +139,9 @@ ALTER USER 'saatdin_admin'@'localhost' IDENTIFIED BY '${MYSQL_PASS}';
 GRANT ALL PRIVILEGES ON *.* TO 'saatdin_admin'@'localhost' WITH GRANT OPTION;
 FLUSH PRIVILEGES;
 SQL
-echo "   ✅ MariaDB অ্যাডমিন তৈরি"
+echo "   ✅ MariaDB admin created"
 
-echo "▶ PostgreSQL সেটআপ"
+echo "▶ Setting up PostgreSQL"
 systemctl enable --now postgresql >/dev/null 2>&1 || service postgresql start
 PG_PASS="$(python3 -c "import json;print(json.load(open('$PANEL_DIR/config.json'))['db']['postgres']['password'])")"
 if [[ "$PG_PASS" == "PG_PASS" || -z "$PG_PASS" ]]; then
@@ -162,10 +162,10 @@ DO \$\$ BEGIN
   END IF;
 END \$\$;
 SQL
-echo "   ✅ PostgreSQL অ্যাডমিন তৈরি"
+echo "   ✅ PostgreSQL admin created"
 
-# ---------- 6) PHP-FPM পুল (সাইটগুলোর জন্য) ----------
-echo "▶ PHP-FPM পুল 'saatdin'"
+# ---------- 6) PHP-FPM pool (for the sites) ----------
+echo "▶ PHP-FPM pool 'saatdin'"
 POOL_FILE="/etc/php/${PHP_VER}/fpm/pool.d/saatdin.conf"
 if [[ ! -f "$POOL_FILE" ]]; then
   cat > "$POOL_FILE" <<'POOL'
@@ -197,9 +197,9 @@ php_admin_value[date.timezone] = Asia/Dhaka
 POOL
 fi
 systemctl restart "$PHP_FPM_UNIT"
-echo "   ✅ $PHP_FPM_UNIT রিস্টার্ট"
+echo "   ✅ $PHP_FPM_UNIT restarted"
 
-# ---------- 6b) nginx-তে রাইটেবল কনফিগ ডিরেক্টরি ----------
+# ---------- 6b) writable config dir for nginx ----------
 echo "▶ nginx include: /var/saatdin/nginx"
 mkdir -p /var/saatdin/nginx
 chown saatdin:saatdin /var/saatdin/nginx
@@ -208,21 +208,21 @@ if [[ ! -f /etc/nginx/conf.d/zz-saatdin.conf ]]; then
   echo 'include /var/saatdin/nginx/*.conf;' > /etc/nginx/conf.d/zz-saatdin.conf
 fi
 
-# ---------- 7) sudoers (nginx রিলোড) ----------
-echo "▶ sudoers সেটআপ"
+# ---------- 7) sudoers (nginx reload) ----------
+echo "▶ Configuring sudoers"
 cat > /etc/sudoers.d/saatdin <<SUDO
 saatdin ALL=(root) NOPASSWD: /usr/sbin/nginx -t, /usr/sbin/nginx -s reload, /usr/bin/systemctl reload ${PHP_FPM_UNIT}, /usr/sbin/service ${PHP_FPM_UNIT} reload
 SUDO
 chmod 440 /etc/sudoers.d/saatdin
 visudo -cf /etc/sudoers.d/saatdin >/dev/null
 
-# ---------- 8) nginx প্যানেল ভহোস্ট ----------
-echo "▶ nginx প্যানেল ভহোস্ট"
-# পুরনো default সরানো
+# ---------- 8) nginx panel vhost ----------
+echo "▶ nginx panel vhost"
+# remove old default site
 rm -f /etc/nginx/sites-enabled/default 2>/dev/null || true
 rm -f /etc/nginx/sites-enabled/000-default 2>/dev/null || true
 cat > /etc/nginx/sites-available/saatdin-panel <<NGINX
-# SaatDin panel — সব unknown host এখানে যাবে; সাইটগুলো server_name দিয়ে আলাদা হবে
+# SaatDin panel — all unknown hosts land here; sites are matched by server_name
 server {
     listen 80 default_server;
     listen [::]:80 default_server;
@@ -246,18 +246,18 @@ ln -sf /etc/nginx/sites-available/saatdin-panel /etc/nginx/sites-enabled/saatdin
 nginx -t
 systemctl reload nginx
 
-# ---------- 9) অ্যাডমিন তৈরি ----------
-echo "▶ অ্যাডমিন অ্যাকাউন্ট"
+# ---------- 9) admin account ----------
+echo "▶ Admin account"
 ADMIN_OUT=""
 if [[ ! -f "$PANEL_DIR/data/admin.json" ]]; then
   ADMIN_OUT="$(cd "$PANEL_DIR" && node bin/setup-admin.js --user admin)"
   echo "$ADMIN_OUT"
 else
-  echo "   (আগে থেকেই আছে — বাদ)"
+  echo "   (already exists — skipped)"
 fi
 
-# ---------- 10) systemd: প্যানেল ----------
-echo "▶ systemd সার্ভিস saatdin-panel"
+# ---------- 10) systemd: panel ----------
+echo "▶ systemd service saatdin-panel"
 cat > /etc/systemd/system/saatdin-panel.service <<UNIT
 [Unit]
 Description=SaatDin control panel
@@ -280,13 +280,13 @@ UNIT
 systemctl daemon-reload
 systemctl enable --now saatdin-panel >/dev/null 2>&1 || systemctl restart saatdin-panel
 
-# ---------- 11) pm2 startup (সাইট প্রসেস) ----------
+# ---------- 11) pm2 startup (site processes) ----------
 echo "▶ pm2 startup"
 sudo -u saatdin env HOME=/var/saatdin PATH="$PATH" pm2 startup systemd -u saatdin --hp /var/saatdin >/dev/null 2>&1 || true
 sudo -u saatdin env HOME=/var/saatdin pm2 save >/dev/null 2>&1 || true
 
-# ---------- 12) cron: মেয়াদ শেষ হলে ডিলিট ----------
-echo "▶ cron (প্রতি ১৫ মিনিট মেয়াদ চেক)"
+# ---------- 12) cron: delete on expiry ----------
+echo "▶ cron (expiry check every 15 minutes)"
 cat > /etc/cron.d/saatdin <<CRON
 SHELL=/bin/sh
 PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
@@ -294,47 +294,47 @@ PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
 CRON
 chmod 644 /etc/cron.d/saatdin
 
-# ---------- 13) ফাইল অনুমতি ----------
+# ---------- 13) file permissions ----------
 chown -R saatdin:saatdin "$INSTALL_DIR"
 chown saatdin:www-data "$INSTALL_DIR/sites"
 chmod 2775 "$INSTALL_DIR/sites"
 find "$INSTALL_DIR" -type d -exec chmod u+rwx,g+rws,o+rx {} \; 2>/dev/null || true
 find "$INSTALL_DIR" -type f -exec chmod u+rw,g+r {} \; 2>/dev/null || true
 
-# ---------- 14) ফায়ারওয়াল ----------
+# ---------- 14) firewall ----------
 if command -v ufw >/dev/null 2>&1; then
   ufw allow OpenSSH >/dev/null 2>&1 || true
   ufw allow 80/tcp >/dev/null 2>&1 || true
   ufw allow 443/tcp >/dev/null 2>&1 || true
   if ufw status 2>/dev/null | grep -q "Status: active"; then
-    echo "   ufw আগে থেকেই active — নতুন রুল যোগ হয়েছে"
+    echo "   ufw already active — new rules added"
   else
-    echo "   ⚠️  ufw বন্ধ আছে। চাইলে নিজে চালু করুন (SSH লক হওয়া এড়াতে সতর্কতাসহ):"
+    echo "   ⚠️  ufw is off. Enable it yourself if you want (careful not to lock out SSH):"
     echo "      ufw allow 22/tcp && ufw enable"
   fi
 fi
 
-# ---------- 15) সামারি ----------
+# ---------- 15) summary ----------
 IP="$(curl -s4 ifconfig.me 2>/dev/null || hostname -I 2>/dev/null | awk '{print $1}' || true)"
 IP="${IP:-VPS_IP}"
 echo ""
 echo "=============================================="
-echo " ✅  SaatDin ইনস্টল সম্পন্ন!"
+echo " ✅  SaatDin install complete!"
 echo "----------------------------------------------"
-echo " 🌐 প্যানেল   : http://${PANEL_HOST}"
-echo "    (DNS সেট হওয়া পর্যন্ত): http://${IP}/"
+echo " 🌐 Panel    : http://${PANEL_HOST}"
+echo "    (until DNS is set): http://${IP}/"
 if [[ -n "$ADMIN_OUT" ]]; then
   echo "$ADMIN_OUT" | sed 's/^/    /'
 fi
 echo "----------------------------------------------"
-echo " 📌 এখন যা করবেন:"
-echo " 1) DNS এ A রেকর্ড:"
+echo " 📌 Next steps:"
+echo " 1) Add A records in DNS:"
 echo "      @        A  → ${IP}"
 echo "      panel    A  → ${IP}"
-echo "      *.${DOMAIN}  A  → ${IP}   (সাইটগুলোর জন্য wildcard)"
-echo " 2) প্যানেলে লগইন দিয়ে সাইট ডিপ্লয় করুন"
-echo " 3) প্রতিটি সাইট চলবে ${EXPIRY} দিন — পরে অটো-ডিলিট"
+echo "      *.${DOMAIN}  A  → ${IP}   (wildcard for the sites)"
+echo " 2) Log in to the panel and deploy a site"
+echo " 3) Each site lives ${EXPIRY} days — then auto-deletes"
 echo "----------------------------------------------"
-echo " 📄 লগ: journalctl -u saatdin-panel -f"
+echo " 📄 Logs: journalctl -u saatdin-panel -f"
 echo "        tail -f ${INSTALL_DIR}/logs/prune.log"
 echo "=============================================="

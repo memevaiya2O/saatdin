@@ -1,11 +1,11 @@
 'use strict';
-const { escapeHtml, bnDuration, isoish, formatBytes } = require('./util');
+const { escapeHtml, humanDuration, isoish, formatBytes } = require('./util');
 
-/** সার্ভার-রেন্ডারড HTML ভিউ */
+/** Server-rendered HTML views */
 
 function layout({ title, body, admin = null, csrf = '', flash = '' }) {
   return `<!doctype html>
-<html lang="bn">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -15,20 +15,20 @@ function layout({ title, body, admin = null, csrf = '', flash = '' }) {
 </head>
 <body>
 <header class="topbar">
-  <a class="brand" href="/">☀️ <b>SaatDin</b> <span class="muted">৭ দিনের টেম্পোরারি হোস্ট</span></a>
+  <a class="brand" href="/">☀️ <b>SaatDin</b> <span class="muted">7-day temporary hosting</span></a>
   <nav>
     ${admin
-      ? `<span class="muted">স্বাগতম, ${escapeHtml(admin.username)}</span>
-         <a class="btn ghost" href="/new">＋ নতুন সাইট</a>
-         <form method="post" action="/logout" class="inline"><input type="hidden" name="csrf" value="${escapeHtml(csrf)}"><button class="btn ghost">লগআউট</button></form>`
-      : `<a class="btn ghost" href="/login">অ্যাডমিন লগইন</a>`}
+      ? `<span class="muted">Signed in as ${escapeHtml(admin.username)}</span>
+         <a class="btn ghost" href="/new">＋ New site</a>
+         <form method="post" action="/logout" class="inline"><input type="hidden" name="csrf" value="${escapeHtml(csrf)}"><button class="btn ghost">Log out</button></form>`
+      : `<a class="btn ghost" href="/login">Admin login</a>`}
   </nav>
 </header>
 ${flash ? `<div class="flash">${flash}</div>` : ''}
 <main class="wrap">
 ${body}
 </main>
-<footer class="footer">SaatDin — খোলা উৎস (MIT) · সাইটগুলো ${escapeHtml('৭')} দিন পর নিজে থেকেই মুছে যায়</footer>
+<footer class="footer">SaatDin — open source (MIT) · sites auto-delete after 7 days</footer>
 <script src="/public/app.js"></script>
 </body>
 </html>`;
@@ -36,15 +36,15 @@ ${body}
 
 function loginView({ error = '', csrf = '' } = {}) {
   return layout({
-    title: 'লগইন',
+    title: 'Login',
     body: `<div class="card narrow">
-      <h1>অ্যাডমিন লগইন</h1>
+      <h1>Admin login</h1>
       ${error ? `<p class="error">${escapeHtml(error)}</p>` : ''}
       <form method="post" action="/login" class="stack">
-        <label>ইউজারনেম<input name="username" autocomplete="username" required autofocus></label>
-        <label>পাসওয়ার্ড<input name="password" type="password" autocomplete="current-password" required></label>
+        <label>Username<input name="username" autocomplete="username" required autofocus></label>
+        <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
         <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
-        <button class="btn primary">প্রবেশ করুন</button>
+        <button class="btn primary">Sign in</button>
       </form>
     </div>`,
     csrf,
@@ -53,8 +53,8 @@ function loginView({ error = '', csrf = '' } = {}) {
 
 function statusBadge(s) {
   const map = {
-    running: ['ok', 'চালু'], building: ['warn', 'বিল্ড হচ্ছে'], stopped: ['off', 'বন্ধ'],
-    error: ['err', 'সমস্যা'], deleting: ['warn', 'মুছছে'],
+    running: ['ok', 'Running'], building: ['warn', 'Building'], stopped: ['off', 'Stopped'],
+    error: ['err', 'Error'], deleting: ['warn', 'Deleting'],
   };
   const [cls, label] = map[s] || ['off', s];
   return `<span class="badge ${cls}">${label}</span>`;
@@ -62,7 +62,7 @@ function statusBadge(s) {
 
 function countdown(site, now = Date.now()) {
   const left = site.expiresAt - now;
-  return `<span class="countdown" data-exp="${site.expiresAt}">${left > 0 ? '⏳ ' + bnDuration(left) + ' বাকি' : '⌛ মেয়াদ শেষ'}</span>`;
+  return `<span class="countdown" data-exp="${site.expiresAt}">${left > 0 ? '⏳ ' + humanDuration(left) + ' left' : '⌛ Expired'}</span>`;
 }
 
 function dashboardView({ sites, admin, csrf, now = Date.now() }) {
@@ -80,85 +80,85 @@ function dashboardView({ sites, admin, csrf, now = Date.now() }) {
       </div>
       <div class="row between">
         ${countdown(s, now)}
-        <a class="btn small" href="/s/${escapeHtml(s.slug)}">ম্যানেজ</a>
+        <a class="btn small" href="/s/${escapeHtml(s.slug)}">Manage</a>
       </div>
       ${s.status === 'error' && s.lastError ? `<pre class="mini-error">${escapeHtml(String(s.lastError).slice(0, 300))}</pre>` : ''}
     </article>`).join('');
 
   const empty = `<div class="card empty">
-      <h2>এখনো কোনো সাইট নেই</h2>
-      <p class="muted">Laravel, PHP, Node.js বা Next.js প্রজেক্ট আপলোড বা গিট থেকে ডিপ্লয় করুন — ৭ দিন পাবলিকলি চলবে।</p>
-      <a class="btn primary" href="/new">＋ প্রথম সাইট তৈরি করুন</a>
+      <h2>No sites yet</h2>
+      <p class="muted">Deploy a Laravel, PHP, Node.js or Next.js project (zip or git) — it stays public for 7 days.</p>
+      <a class="btn primary" href="/new">＋ Create your first site</a>
     </div>`;
 
   return layout({
-    title: 'ড্যাশবোর্ড',
+    title: 'Dashboard',
     admin, csrf,
     body: `<div class="row between page-head">
-        <h1>আপনার সাইটসমূহ <span class="muted small">${sites.length}টি</span></h1>
-        <a class="btn primary" href="/new">＋ নতুন সাইট</a>
+        <h1>Your sites <span class="muted small">${sites.length} total</span></h1>
+        <a class="btn primary" href="/new">＋ New site</a>
       </div>
       ${sites.length ? `<div class="grid">${cards}</div>` : empty}
-      <p class="hint">💡 যে কেউ লিংক পেলে সাইটের কোড <b>এডিট</b>, <b>রান</b> ও <b>রিস্টার্ট</b> করতে পারবে — কোনো রেস্ট্রিকশন নেই।</p>`,
+      <p class="hint">💡 Anyone with the link can <b>edit</b>, <b>run</b> and <b>restart</b> the code — no restrictions.</p>`,
   });
 }
 
 function newSiteView({ admin, csrf, error = '', form = {}, expiryDays = 7 } = {}) {
   return layout({
-    title: 'নতুন সাইট',
+    title: 'New site',
     admin, csrf,
     body: `<div class="card narrow">
-      <h1>＋ নতুন সাইট</h1>
+      <h1>＋ New site</h1>
       ${error ? `<p class="error">${escapeHtml(error)}</p>` : ''}
       <form id="new-site" class="stack" enctype="multipart/form-data">
-        <label>সাইটের স্লাগ (URL: <code id="slug-preview">your-app</code>.${escapeHtml('…')})
+        <label>Site slug (URL: <code id="slug-preview">your-app</code>.…)
           <input name="slug" id="slug" pattern="[a-z0-9-]{2,48}" placeholder="my-app" required value="${escapeHtml(form.slug || '')}">
         </label>
 
         <fieldset>
-          <legend>সোর্স</legend>
+          <legend>Source</legend>
           <div class="tabs" id="src-tabs">
-            <button type="button" class="tab active" data-src="zip">জিপ আপলোড</button>
-            <button type="button" class="tab" data-src="git">গিট URL</button>
+            <button type="button" class="tab active" data-src="zip">Upload ZIP</button>
+            <button type="button" class="tab" data-src="git">Git URL</button>
           </div>
           <div class="src-panel" data-src="zip">
-            <label>প্রজেক্টের .zip ফাইল
+            <label>Project .zip file
               <input type="file" name="zip" id="zip" accept=".zip">
             </label>
-            <p class="muted small">ভেতরে artisan / composer.json / package.json থাকতে হবে। vendor বা node_modules থাকলে জিপ বড় হবে।</p>
+            <p class="muted small">Must contain artisan / composer.json / package.json. Better to leave vendor or node_modules out of the zip.</p>
           </div>
           <div class="src-panel hidden" data-src="git">
-            <label>রিপোজিটরি URL<input name="giturl" id="giturl" placeholder="https://github.com/user/repo.git"></label>
-            <label>ব্রাঞ্চ<input name="branch" placeholder="main"></label>
+            <label>Repository URL<input name="giturl" id="giturl" placeholder="https://github.com/user/repo.git"></label>
+            <label>Branch<input name="branch" placeholder="main"></label>
           </div>
         </fieldset>
 
-        <label>ডেটাবেজ
+        <label>Database
           <select name="db" id="db">
-            <option value="none">কোনোটি নয়</option>
+            <option value="none">None</option>
             <option value="mysql">MySQL / MariaDB</option>
             <option value="postgres">PostgreSQL</option>
             <option value="sqlite">SQLite</option>
           </select>
         </label>
 
-        <label>রানটাইম (ডিটেক্ট করা হবে)
+        <label>Runtime (auto-detected)
           <select name="runtime">
-            <option value="auto">অটো-ডিটেক্ট</option>
+            <option value="auto">Auto-detect</option>
             <option value="laravel">Laravel</option>
-            <option value="php">সাধারণ PHP</option>
+            <option value="php">Plain PHP</option>
             <option value="next">Next.js</option>
             <option value="node">Node.js</option>
           </select>
         </label>
 
-        <button class="btn primary" id="submit-btn">🚀 ডিপ্লয় করুন</button>
+        <button class="btn primary" id="submit-btn">🚀 Deploy</button>
         <div id="deploy-progress" class="progress hidden">
           <div class="spinner"></div>
           <pre id="deploy-log" class="logbox"></pre>
         </div>
       </form>
-      <p class="hint">মেয়াদ: ডিপ্লয়ের সময় থেকে <b>${escapeHtml(String(expiryDays))} দিন</b>। এর পর সব (ফাইল, ডেটাবেজ, প্রসেস) অটো-ডিলিট হবে।</p>
+      <p class="hint">Lifetime: <b>${escapeHtml(String(expiryDays))} days</b> from deploy. After that everything (files, database, process) is auto-deleted.</p>
     </div>`,
   });
 }
@@ -178,61 +178,61 @@ function fileTreeHtml(nodes, depth = 0) {
 function siteView({ site, admin, csrf, tree, now = Date.now() }) {
   const isNode = site.runtime === 'node' || site.runtime === 'next';
   const dbInfo = site.db
-    ? `<tr><th>ডেটাবেজ</th><td><code>${escapeHtml(site.db.engine)}</code> · নাম <code>${escapeHtml(site.db.database || site.db.file || '')}</code>
-        ${site.db.username ? `<br>ইউজার <code>${escapeHtml(site.db.username)}</code> · পাস <code>${escapeHtml(site.db.password)}</code>` : ''}
-        <br>হোস্ট <code>127.0.0.1</code></td></tr>`
-    : '<tr><th>ডেটাবেজ</th><td class="muted">নেই</td></tr>';
+    ? `<tr><th>Database</th><td><code>${escapeHtml(site.db.engine)}</code> · name <code>${escapeHtml(site.db.database || site.db.file || '')}</code>
+        ${site.db.username ? `<br>user <code>${escapeHtml(site.db.username)}</code> · password <code>${escapeHtml(site.db.password)}</code>` : ''}
+        <br>host <code>127.0.0.1</code></td></tr>`
+    : '<tr><th>Database</th><td class="muted">none</td></tr>';
 
   const tools = `
     <div class="tool-grid">
-      <button class="btn" data-action="restart">🔄 রিস্টার্ট</button>
-      ${isNode ? '<button class="btn" data-action="stop">⏹ স্টপ</button><button class="btn" data-action="start">▶ স্টার্ট</button><button class="btn" data-action="build">🏗 বিল্ড</button>' : ''}
-      <button class="btn" data-action="install">📦 ইনস্টল (composer/npm)</button>
-      ${site.runtime === 'laravel' ? '<button class="btn" data-action="migrate">🧱 মাইগ্রেট</button><button class="btn" data-action="key:generate">🔑 APP_KEY</button><button class="btn" data-action="cache:clear">🧹 ক্যাশ ক্লিয়ার</button>' : ''}
+      <button class="btn" data-action="restart">🔄 Restart</button>
+      ${isNode ? '<button class="btn" data-action="stop">⏹ Stop</button><button class="btn" data-action="start">▶ Start</button><button class="btn" data-action="build">🏗 Build</button>' : ''}
+      <button class="btn" data-action="install">📦 Install (composer/npm)</button>
+      ${site.runtime === 'laravel' ? '<button class="btn" data-action="migrate">🧱 Migrate</button><button class="btn" data-action="key:generate">🔑 APP_KEY</button><button class="btn" data-action="cache:clear">🧹 Clear cache</button>' : ''}
     </div>
     <div class="cmd-row">
-      <input id="cmd-input" placeholder="যেকোনো কমান্ড — যেমন: ls -la, cat .env, npx prisma db push ...">
-      <button class="btn primary" id="cmd-run">চালান</button>
+      <input id="cmd-input" placeholder="Any command — e.g. ls -la, cat .env, npx prisma db push ...">
+      <button class="btn primary" id="cmd-run">Run</button>
     </div>
-    <pre id="action-out" class="logbox">এখানে আউটপুট দেখা যাবে…</pre>`;
+    <pre id="action-out" class="logbox">Output will appear here…</pre>`;
 
   const info = `
     <table class="info">
-      <tr><th>পাবলিক URL</th><td><a href="http://${escapeHtml(site.host)}" target="_blank" rel="noopener">http://${escapeHtml(site.host)} ↗</a></td></tr>
-      <tr><th>স্লাগ</th><td><code>${escapeHtml(site.slug)}</code></td></tr>
-      <tr><th>রানটাইম</th><td><code>${escapeHtml(site.runtime || '-')}</code></td></tr>
-      <tr><th>ইন্টারনাল পোর্ট</th><td><code>${escapeHtml(String(site.port || '-'))}</code></td></tr>
-      <tr><th>তৈরি</th><td>${isoish(site.createdAt)}</td></tr>
-      <tr><th>মেয়াদ শেষ</th><td>${isoish(site.expiresAt)} — ${countdown(site, now)}</td></tr>
+      <tr><th>Public URL</th><td><a href="http://${escapeHtml(site.host)}" target="_blank" rel="noopener">http://${escapeHtml(site.host)} ↗</a></td></tr>
+      <tr><th>Slug</th><td><code>${escapeHtml(site.slug)}</code></td></tr>
+      <tr><th>Runtime</th><td><code>${escapeHtml(site.runtime || '-')}</code></td></tr>
+      <tr><th>Internal port</th><td><code>${escapeHtml(String(site.port || '-'))}</code></td></tr>
+      <tr><th>Created</th><td>${isoish(site.createdAt)}</td></tr>
+      <tr><th>Expires</th><td>${isoish(site.expiresAt)} — ${countdown(site, now)}</td></tr>
       ${dbInfo}
-      <tr><th>সোর্স</th><td>${site.source && site.source.type === 'git'
+      <tr><th>Source</th><td>${site.source && site.source.type === 'git'
         ? `<code>${escapeHtml(site.source.url)}</code> (${escapeHtml(site.source.branch || '-')})`
         : escapeHtml((site.source && site.source.filename) || '-')}</td></tr>
     </table>
     ${admin ? `<div class="admin-zone">
-      <h3>অ্যাডমিন অ্যাকশন</h3>
+      <h3>Admin actions</h3>
       <div class="tool-grid">
-        <button class="btn" data-admin="extend">＋৭ দিন বাড়ান</button>
-        <button class="btn danger" data-admin="delete">🗑 এখনই মুছুন</button>
+        <button class="btn" data-admin="extend">＋ Extend 7 days</button>
+        <button class="btn danger" data-admin="delete">🗑 Delete now</button>
       </div>
     </div>` : ''}`;
 
   const logs = `
     <div class="tabs" id="log-tabs">
-      <button class="tab active" data-which="deploy">ডিপ্লয় লগ</button>
-      <button class="tab" data-which="runtime">রানটাইম লগ</button>
-      <button class="tab" data-which="access">nginx অ্যাক্সেস</button>
-      <button class="tab" data-which="reload">↻ রিফ্রেশ</button>
+      <button class="tab active" data-which="deploy">Deploy log</button>
+      <button class="tab" data-which="runtime">Runtime log</button>
+      <button class="tab" data-which="access">nginx access</button>
+      <button class="tab" data-which="reload">↻ Refresh</button>
     </div>
-    <pre id="log-out" class="logbox tall">লোড হচ্ছে…</pre>`;
+    <pre id="log-out" class="logbox tall">Loading…</pre>`;
 
   const editor = `
     <div class="editor-wrap">
       <aside class="tree" id="tree">
         <div class="tree-head">
-          <span>ফাইল</span>
+          <span>Files</span>
           <span>
-            <button class="btn tiny" id="btn-newfile">＋ ফাইল</button>
+            <button class="btn tiny" id="btn-newfile">＋ File</button>
             <button class="btn tiny" id="btn-refresh-tree">↻</button>
           </span>
         </div>
@@ -240,10 +240,10 @@ function siteView({ site, admin, csrf, tree, now = Date.now() }) {
       </aside>
       <section class="editor">
         <div class="editor-bar">
-          <span id="cur-file" class="muted">ফাইল বেছে নিন (বাঁ পাশ থেকে)</span>
+          <span id="cur-file" class="muted">Pick a file (from the left)</span>
           <span class="row">
-            <button class="btn tiny danger" id="btn-delfile">মুছুন</button>
-            <button class="btn tiny primary" id="btn-save">💾 সেভ (Ctrl+S)</button>
+            <button class="btn tiny danger" id="btn-delfile">Delete</button>
+            <button class="btn tiny primary" id="btn-save">💾 Save (Ctrl+S)</button>
           </span>
         </div>
         <textarea id="code" spellcheck="false" placeholder="…"></textarea>
@@ -261,16 +261,16 @@ function siteView({ site, admin, csrf, tree, now = Date.now() }) {
           ${countdown(site, now)}
         </div>
         <div class="row">
-          <a class="btn" href="http://${escapeHtml(site.host)}" target="_blank" rel="noopener">সাইট খুলুন ↗</a>
-          <button class="btn" data-action="restart">🔄 রিস্টার্ট</button>
+          <a class="btn" href="http://${escapeHtml(site.host)}" target="_blank" rel="noopener">Open site ↗</a>
+          <button class="btn" data-action="restart">🔄 Restart</button>
         </div>
       </div>
       ${site.status === 'error' && site.lastError ? `<pre class="error-box">${escapeHtml(site.lastError)}</pre>` : ''}
       <div class="tabs big" id="site-tabs">
-        <button class="tab active" data-tab="files">✏️ ফাইল / এডিটর</button>
-        <button class="tab" data-tab="tools">🛠 টুলস ও রান</button>
-        <button class="tab" data-tab="logs">📜 লগ</button>
-        <button class="tab" data-tab="info">ℹ️ তথ্য</button>
+        <button class="tab active" data-tab="files">✏️ Files / Editor</button>
+        <button class="tab" data-tab="tools">🛠 Tools &amp; Run</button>
+        <button class="tab" data-tab="logs">📜 Logs</button>
+        <button class="tab" data-tab="info">ℹ️ Info</button>
       </div>
       <div class="tab-panel" data-panel="files">${editor}</div>
       <div class="tab-panel hidden" data-panel="tools">${tools}</div>

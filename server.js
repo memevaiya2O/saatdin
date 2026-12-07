@@ -12,7 +12,7 @@ function start(overrides = {}) {
     server.listen(cfg.listen.port, cfg.listen.host, () => {
       const addr = server.address();
       console.log(`☀️  SaatDin panel → http://${cfg.listen.host}:${addr.port}`);
-      console.log(`   baseDomain=${cfg.baseDomain || '(সেট হয়নি)'} pattern=${cfg.sitePattern} expiry=${cfg.expiryDays}d dryRun=${cfg.dryRun}`);
+      console.log(`   baseDomain=${cfg.baseDomain || '(not set)'} pattern=${cfg.sitePattern} expiry=${cfg.expiryDays}d dryRun=${cfg.dryRun}`);
       resolve({ server, cfg });
     });
   });
@@ -20,7 +20,7 @@ function start(overrides = {}) {
 
 if (require.main === module) {
   start().catch((e) => {
-    console.error('শুরু হয়নি:', e.message);
+    console.error('Failed to start:', e.message);
     process.exit(1);
   });
 }

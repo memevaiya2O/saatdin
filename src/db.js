@@ -3,7 +3,7 @@ const { run } = require('./exec');
 const { randomPassword } = require('./util');
 
 /**
- * প্রতি সাইটের জন্য আলাদা ডেটাবেজ (MySQL/PostgreSQL) বা SQLite ফাইল।
+ * Per-site database (MySQL/PostgreSQL) or SQLite file.
  */
 async function provisionDatabase(cfg, site, engine, log = () => {}) {
   if (!engine || engine === 'none') return null;
@@ -21,7 +21,7 @@ async function provisionDatabase(cfg, site, engine, log = () => {}) {
       fs.mkdirSync(path.dirname(file), { recursive: true });
       if (!fs.existsSync(file)) fs.writeFileSync(file, '');
     }
-    log(`SQLite ফাইল প্রস্তুত: ${file}`);
+    log(`SQLite file ready: ${file}`);
     return { engine: 'sqlite', file, database: file, username: '', password: '' };
   }
 
@@ -38,7 +38,7 @@ async function provisionDatabase(cfg, site, engine, log = () => {}) {
     await q(`ALTER USER '${dbUser}'@'localhost' IDENTIFIED BY '${dbPass}';`);
     await q(`GRANT ALL PRIVILEGES ON \`${dbName}\`.* TO '${dbUser}'@'localhost';`);
     await q('FLUSH PRIVILEGES;');
-    log(`MySQL ডেটাবেজ তৈরি: ${dbName}`);
+    log(`MySQL database created: ${dbName}`);
     return {
       engine: 'mysql', database: dbName, username: dbUser, password: dbPass,
       host: '127.0.0.1', port: 3306,
@@ -55,14 +55,14 @@ async function provisionDatabase(cfg, site, engine, log = () => {}) {
 
     await psql(`CREATE USER "${dbUser}" WITH PASSWORD '${dbPass}';`);
     await psql(`CREATE DATABASE "${dbName}" OWNER "${dbUser}";`);
-    log(`PostgreSQL ডেটাবেজ তৈরি: ${dbName}`);
+    log(`PostgreSQL database created: ${dbName}`);
     return {
       engine: 'postgres', database: dbName, username: dbUser, password: dbPass,
       host: '127.0.0.1', port: 5432,
     };
   }
 
-  throw new Error(`অজানা ডেটাবেজ ইঞ্জিন: ${engine}`);
+  throw new Error(`Unknown database engine: ${engine}`);
 }
 
 async function dropDatabase(cfg, dbInfo, log = () => {}) {

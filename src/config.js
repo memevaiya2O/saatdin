@@ -8,7 +8,7 @@ const DEFAULTS = {
   baseDomain: '',
   panelHost: '',
   adminName: 'admin',
-  sitePattern: '{slug}.{base}', // {slug}.{admin}.{base} ও চলবে
+  sitePattern: '{slug}.{base}', // '{slug}.{admin}.{base}' also works
   expiryDays: 7,
   portRange: [8100, 8999],
   listen: { host: '127.0.0.1', port: 3400 },
@@ -52,7 +52,7 @@ function load() {
   return cfg;
 }
 
-// সাইটের পাবলিক হোস্ট তৈরি: pattern অনুযায়ী {slug} {base} {admin} বসানো হয়
+// Build the public host for a site: substitute {slug} {base} {admin} into the pattern
 function siteHost(cfg, slug) {
   return String(cfg.sitePattern || '{slug}.{base}')
     .replace(/\{slug\}/g, slug)

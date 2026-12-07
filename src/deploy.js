@@ -26,8 +26,8 @@ function makeLogger(logFile) {
 }
 
 /**
- * নতুন সাইট তৈরি ও ডিপ্লয়। registry-তে আগে থেকেই site বসানো থাকে
- * (status=building), এখানে শুধু পাইপলাইন চলে।
+ * Create and deploy a new site. The site record is already in the
+ * registry (status=building); this runs the pipeline.
  */
 async function deploySite(cfg, registry, site, opts = {}) {
   const logFile = path.join(cfg.dataDir, 'logs', `${site.id}-deploy.log`);
@@ -36,52 +36,51 @@ async function deploySite(cfg, registry, site, opts = {}) {
   const started = Date.now();
 
   const fail = async (msg) => {
-    log(`❌ ব্যর্থ: ${msg}`);
+    log(`❌ FAILED: ${msg}`);
     registry.update(site.id, { status: 'error', lastError: String(msg).slice(0, 2000), buildLog: logFile });
     throw new DeployError(msg);
   };
 
   try {
     registry.update(site.id, { status: 'building', lastError: null, buildLog: logFile });
-    log(`🚀 ডিপ্লয় শুরু — slug=${site.slug} runtime=${site.runtimeHint || 'auto'} dryRun=${dry}`);
+    log(`🚀 Deploy started — slug=${site.slug} runtime=${site.runtimeHint || 'auto'} dryRun=${dry}`);
 
-    // 1) সোর্স প্রস্তুত
+    // 1) fetch source
     const appDir = site.appDir;
     fs.mkdirSync(appDir, { recursive: true });
     if (opts.source.type === 'zip') {
-      log(`জিপ আনপ্যাক: ${opts.source.filename}`);
+      log(`Unzipping: ${opts.source.filename}`);
       await runOrThrow('unzip', ['-o', '-q', opts.source.path, '-d', appDir], {
         onLine: log, timeoutMs: 5 * 60 * 1000,
       });
-      // জিপে একটাই রুট ফোল্ডার থাকলে ভেতরে টানা
-      await flattenIfSingleDir(appDir, log, dry);
+      await flattenIfSingleDir(appDir, log);
     } else if (opts.source.type === 'git') {
-      log(`গিট ক্লোন: ${opts.source.url} (${opts.source.branch || 'default'})`);
+      log(`Git clone: ${opts.source.url} (${opts.source.branch || 'default branch'})`);
       const args = ['clone', '--depth', '1'];
       if (opts.source.branch) args.push('-b', opts.source.branch);
       args.push(opts.source.url, appDir);
       await runOrThrow('git', args, { onLine: log, timeoutMs: 10 * 60 * 1000 });
     } else {
-      return fail(`অজানা সোর্স টাইপ: ${opts.source.type}`);
+      return fail(`Unknown source type: ${opts.source.type}`);
     }
 
-    // 2) রানটাইম শনাধন
+    // 2) detect runtime
     const det = detectRuntime(appDir);
     let runtime = det.runtime;
     if (opts.source.runtime && opts.source.runtime !== 'auto') runtime = opts.source.runtime;
-    if (runtime === 'unknown') return fail('প্রজেক্ট চেনা যায়নি (artisan/composer.json/package.json নেই)।');
+    if (runtime === 'unknown') return fail('Project not recognized (needs artisan / composer.json / package.json).');
     site.runtime = runtime;
     site.pkgName = (det.pkg && det.pkg.name) || (det.composer && det.composer.name) || site.slug;
-    log(`রানটাইম: ${runtime}`);
+    log(`Runtime: ${runtime}`);
 
-    // 3) পোর্ট/হোস্ট/ডেটাবেজ
+    // 3) port / host / database
     if (!site.port) site.port = allocatePort(cfg, registry);
     site.host = siteHost(cfg, site.slug);
     site.appDir = appDir;
     site.docRoot = fs.existsSync(path.join(appDir, 'public', 'index.php'))
       ? path.join(appDir, 'public') : appDir;
     registry.put(site);
-    log(`হোস্ট: ${site.host} পোর্ট: ${site.port}`);
+    log(`Host: ${site.host}  Port: ${site.port}`);
 
     if (opts.dbEngine && opts.dbEngine !== 'none') {
       site.db = await provisionDatabase(cfg, site, opts.dbEngine, log);
@@ -100,9 +99,9 @@ async function deploySite(cfg, registry, site, opts = {}) {
       const envBody = renderEnv(site, site.db);
       fs.writeFileSync(envPath, envBody);
       delete site.envExisting;
-      log('.env লেখা হয়েছে');
+      log('.env written');
     } else {
-      // node/next: .env তৈরি/মার্জ
+      // node/next: create/merge .env
       const extras = [];
       if (site.db && site.db.engine === 'mysql') {
         extras.push(`DATABASE_URL=mysql://${site.db.username}:${site.db.password}@127.0.0.1:3306/${site.db.database}`);
@@ -122,44 +121,40 @@ async function deploySite(cfg, registry, site, opts = {}) {
         }
         fs.writeFileSync(envPath, cur);
       }
-      log('.env আপডেট হয়েছে');
+      log('.env updated');
     }
 
-    // 5) ইনস্টল
+    // 5) install
     if (runtime === 'laravel' || runtime === 'php') {
       if (det.composer || fs.existsSync(path.join(appDir, 'composer.json'))) {
-        log('composer install শুরু...');
+        log('composer install started...');
         const r = await run(cfg.composerBin, [
           'install', '--no-dev', '--no-interaction', '--optimize-autoloader', '--no-progress',
         ], { cwd: appDir, dryRun: dry, onLine: log, timeoutMs: 12 * 60 * 1000, allowedToFail: true });
-        if (r.error) log(`⚠️ composer install সমস্যা: ${r.out.slice(-800)}`);
+        if (r.error) log(`⚠️ composer install problem: ${r.out.slice(-800)}`);
       }
       if (runtime === 'laravel') {
         await laravelSteps(cfg, appDir, log, dry);
       }
     } else {
       // node / next
-      const hasLock = fs.existsSync(path.join(appDir, 'package-lock.json'))
-        || fs.existsSync(path.join(appDir, 'yarn.lock'))
-        || fs.existsSync(path.join(appDir, 'pnpm-lock.yaml'));
-      log('npm install শুরু...');
+      log('npm install started...');
       const r = await run(cfg.npmBin, ['install', '--no-audit', '--no-fund'], {
         cwd: appDir, dryRun: dry, onLine: log, timeoutMs: 15 * 60 * 1000, allowedToFail: true,
       });
-      if (r.error) return fail(`npm install ব্যর্থ:\n${r.out.slice(-2000)}`);
+      if (r.error) return fail(`npm install failed:\n${r.out.slice(-2000)}`);
 
       if (runtime === 'next') {
-        log('next build শুরু (এটা১-২ মিনিট লাগতে পারে)...');
+        log('next build started (this can take 1-2 minutes)...');
         const env = { PORT: String(site.port), HOSTNAME: '0.0.0.0', NODE_ENV: 'production' };
         const b = await run(cfg.npmBin, ['run', 'build'], {
           cwd: appDir, dryRun: dry, env, onLine: log, timeoutMs: 15 * 60 * 1000, allowedToFail: true,
         });
-        if (b.error) return fail(`next build ব্যর্থ (কোড এডিট করে আবার Build চালান):\n${b.out.slice(-2000)}`);
+        if (b.error) return fail(`next build failed (fix the code in the editor, then press Build again):\n${b.out.slice(-2000)}`);
       }
-      void hasLock;
     }
 
-    // 6) প্রসেস চালু
+    // 6) start process
     if (runtime === 'node' || runtime === 'next') {
       await startNodeSite(cfg, site, log, dry);
     }
@@ -168,7 +163,7 @@ async function deploySite(cfg, registry, site, opts = {}) {
     await writeNginx(cfg, site, log, dry);
 
     const ms = Date.now() - started;
-    log(`✅ ডিপ্লয় সম্পন্ন (${(ms / 1000).toFixed(1)}s) → http://${site.host}`);
+    log(`✅ Deploy finished in ${(ms / 1000).toFixed(1)}s → http://${site.host}`);
     registry.update(site.id, {
       status: 'running', lastError: null, buildLog: logFile,
       deployedAt: Date.now(), port: site.port, host: site.host, runtime: site.runtime,
@@ -180,8 +175,7 @@ async function deploySite(cfg, registry, site, opts = {}) {
   }
 }
 
-async function flattenIfSingleDir(appDir, log, dry) {
-  if (dry) return;
+async function flattenIfSingleDir(appDir, log) {
   const entries = fs.readdirSync(appDir).filter((n) => !n.startsWith('.'));
   if (entries.length === 1) {
     const only = path.join(appDir, entries[0]);
@@ -190,7 +184,7 @@ async function flattenIfSingleDir(appDir, log, dry) {
         fs.renameSync(path.join(only, n), path.join(appDir, n));
       }
       fs.rmdirSync(only);
-      log('রুট ফোল্ডার ফ্ল্যাট করা হয়েছে');
+      log('Flattened single root folder');
     }
   }
 }
@@ -203,16 +197,16 @@ async function laravelSteps(cfg, appDir, log, dry) {
   if (fs.existsSync(path.join(appDir, 'artisan'))) {
     const k = await art(['key:generate', '--force']);
     if (k.error) log(`⚠️ key:generate: ${k.out.slice(-400)}`);
-    else log('APP_KEY তৈরি হয়েছে');
+    else log('APP_KEY generated');
 
     if (hasMigrations(appDir)) {
-      log('ডেটাবেজ মাইগ্রেশন চালানো হচ্ছে...');
+      log('Running database migrations...');
       const m = await art(['migrate', '--force']);
       if (m.error) log(`⚠️ migrate: ${m.out.slice(-800)}`);
-      else log('মাইগ্রেশন সম্পন্ন');
+      else log('Migrations complete');
     }
     const sl = await art(['storage:link']);
-    if (sl.error) log('storage:link বাদ দেওয়া হয়েছে (ঐচ্ছিক)');
+    if (sl.error) log('storage:link skipped (optional)');
 
     if (!dry) {
       for (const d of ['storage', 'bootstrap/cache']) {
@@ -223,44 +217,39 @@ async function laravelSteps(cfg, appDir, log, dry) {
   }
 }
 
-// ডিপ্লয়ের ভিতর থেকে laravel ধাপ চালানোর জন্য wrapper
-async function runLaravelSteps(cfg, appDir, log, dry) {
-  return laravelSteps(cfg, appDir, log, dry);
-}
-
 function allocatePort(cfg, registry) {
   const [lo, hi] = cfg.portRange;
   const used = registry.usedPorts();
   for (let p = lo; p <= hi; p++) if (!used.has(p)) return p;
-  throw new Error('কোনো ফ্রি পোর্ট নেই');
+  throw new Error('No free port available');
 }
 
-async function writeNginx(cfg, site, log, dry) {
+async function writeNginx(cfg, site, log) {
   const conf = renderNginx(site, cfg);
   const file = path.join(cfg.nginxDir, `saatdin-${site.id}.conf`);
   fs.mkdirSync(cfg.nginxDir, { recursive: true });
   fs.writeFileSync(file, conf);
-  log(`nginx কনফিগ: ${file}`);
-  await reloadNginx(cfg, log, dry);
+  log(`nginx config: ${file}`);
+  await reloadNginx(cfg, log, cfg.dryRun);
 }
 
 async function reloadNginx(cfg, log, dry) {
   if (dry) { log('[dry-run] nginx reload'); return; }
   const t = await run('sudo', ['-n', '/usr/sbin/nginx', '-t'], { onLine: log, allowedToFail: true });
   if (t.error || t.code !== 0) {
-    // sudo না থাকলে সরাসরি nginx -t (ডেভ/স্যান্ডবক্স)
+    // fall back to plain nginx -t (dev/sandbox without sudoers)
     const t2 = await run('nginx', ['-t'], { onLine: log, allowedToFail: true });
-    if (t2.code !== 0) log(`⚠️ nginx -t সমস্যা: ${(t2.out || '').slice(-500)}`);
+    if (t2.code !== 0) log(`⚠️ nginx -t problem: ${(t2.out || '').slice(-500)}`);
   }
   const r = await run('sudo', ['-n', '/usr/sbin/nginx', '-s', 'reload'], { onLine: log, allowedToFail: true });
   if (r.error || r.code !== 0) {
     const r2 = await run('nginx', ['-s', 'reload'], { onLine: log, allowedToFail: true });
-    if (r2.code !== 0) log(`⚠️ nginx reload হয়নি: ${(r2.out || '').slice(-300)}`);
+    if (r2.code !== 0) log(`⚠️ nginx reload failed: ${(r2.out || '').slice(-300)}`);
   }
 }
 
 function nodeStartSpec(cfg, site) {
-  // কোন কমান্ড দিয়ে অ্যাপ চলবে
+  // how the app process should run
   const pkgPath = path.join(site.appDir, 'package.json');
   let pkg = {};
   try { pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8')); } catch (_) { /* ignore */ }
@@ -271,7 +260,7 @@ function nodeStartSpec(cfg, site) {
   }, site.nodeEnv || {});
 
   if (site.runtime === 'next') {
-    // next start সবসময় ভালো (standalone না হলেও চলে)
+    // `next start` works unless standalone output is configured
     if (fs.existsSync(path.join(site.appDir, 'node_modules', 'next', 'dist', 'bin', 'next'))) {
       return { cmd: cfg.npmBin, args: ['exec', '--', 'next', 'start', '-p', String(site.port)], env };
     }
@@ -284,10 +273,10 @@ function nodeStartSpec(cfg, site) {
 
 async function startNodeSite(cfg, site, log, dry) {
   const spec = nodeStartSpec(cfg, site);
-  if (!spec) return log('⚠️ package.json-তে start script নেই — প্রসেস চালু হয়নি');
+  if (!spec) return log('⚠️ no start script in package.json — process not started');
 
   const pm2Name = `sd-${site.id}`;
-  // আগে থেকে থাকলে বন্ধ
+  // remove any previous instance first
   await run(cfg.pm2Bin, ['delete', pm2Name], { dryRun: dry, onLine: log, allowedToFail: true });
   const args = [
     'start', spec.cmd, '--name', pm2Name, '--cwd', site.appDir,
@@ -296,12 +285,11 @@ async function startNodeSite(cfg, site, log, dry) {
   const r = await run(cfg.pm2Bin, args, {
     dryRun: dry, env: spec.env, onLine: log, timeoutMs: 2 * 60 * 1000, allowedToFail: true,
   });
-  if (r.error) return log(`⚠️ pm2 start ব্যর্থ: ${r.out.slice(-800)}`);
-  log(`প্রসেস চালু: ${pm2Name} → 127.0.0.1:${site.port}`);
+  if (r.error) return log(`⚠️ pm2 start failed: ${r.out.slice(-800)}`);
+  log(`Process started: ${pm2Name} → 127.0.0.1:${site.port}`);
 }
 
 module.exports = {
   deploySite, allocatePort, writeNginx, reloadNginx,
   startNodeSite, nodeStartSpec, makeLogger, appendLine, DeployError,
-  runLaravelSteps,
 };

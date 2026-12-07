@@ -7,7 +7,7 @@ const { reloadNginx } = require('./deploy');
 const { pm2Name } = require('./actions');
 
 /**
- * মেয়াদোত্তীর্ণ সাইট হার্ড-ডিলিট: প্রসেস, nginx, ডেটাবেজ, ফাইল — সব।
+ * Hard-delete expired sites: process, nginx, database, files — everything.
  */
 async function pruneOnce(cfg, registry, { now = Date.now(), log = () => {} } = {}) {
   const removed = [];
@@ -16,23 +16,23 @@ async function pruneOnce(cfg, registry, { now = Date.now(), log = () => {} } = {
   for (const site of registry.all()) {
     if (!site.expiresAt || site.expiresAt > now) continue;
     if (site.status === 'deleting') continue;
-    log(`⌛ মেয়াদ শেষ: ${site.slug} (${site.host})`);
+    log(`⌛ Expired: ${site.slug} (${site.host})`);
     try {
       registry.update(site.id, { status: 'deleting' });
       await deleteSite(cfg, registry, site.id, log);
       removed.push(site.slug);
     } catch (e) {
       errors.push(`${site.slug}: ${e.message}`);
-      registry.update(site.id, { status: 'error', lastError: `ডিলিট ব্যর্থ: ${e.message}`.slice(0, 500) });
-      log(`❌ ডিলিট ব্যর্থ: ${site.slug} — ${e.message}`);
+      registry.update(site.id, { status: 'error', lastError: `Delete failed: ${e.message}`.slice(0, 500) });
+      log(`❌ Delete failed: ${site.slug} — ${e.message}`);
     }
   }
 
-  // আটকে থাকা building সাইট (৩০ মিনিটের বেশি)
+  // builds stuck for more than 30 minutes
   for (const site of registry.all()) {
     if (site.status === 'building' && site.createdAt && now - site.createdAt > 30 * 60 * 1000) {
-      registry.update(site.id, { status: 'error', lastError: 'ডিপ্লয় ৩০ মিনিটের বেশি সময় ধরে চলেছে — বাতিল' });
-      log(`⚠️ আটকে থাকা ডিপ্লয় বাতিল: ${site.slug}`);
+      registry.update(site.id, { status: 'error', lastError: 'Deploy was running for over 30 minutes — cancelled' });
+      log(`⚠️ Stuck build cancelled: ${site.slug}`);
     }
   }
 
@@ -44,19 +44,19 @@ async function deleteSite(cfg, registry, id, log = () => {}) {
   if (!site) return false;
   const dry = cfg.dryRun;
 
-  // 1) node/next প্রসেস
+  // 1) node/next process
   if (site.runtime === 'node' || site.runtime === 'next') {
     await run(cfg.pm2Bin, ['delete', pm2Name(site)], { dryRun: dry, onLine: log, allowedToFail: true });
   }
 
-  // 2) nginx কনফিগ
+  // 2) nginx config
   const conf = path.join(cfg.nginxDir, `saatdin-${site.id}.conf`);
   try { fs.unlinkSync(conf); } catch (_) { /* ignore */ }
 
-  // 3) ডেটাবেজ
+  // 3) database
   if (site.db) await dropDatabase(cfg, site.db, log);
 
-  // 4) ফাইল
+  // 4) files
   if (site.appDir && site.appDir.startsWith(path.resolve(cfg.sitesDir))) {
     fs.rmSync(site.appDir, { recursive: true, force: true });
     const root = path.dirname(site.appDir);
@@ -65,11 +65,10 @@ async function deleteSite(cfg, registry, id, log = () => {}) {
     }
   }
 
-  // 5) লগ সাইটের (ডিপ্লয় লগ রেখে দিই — debugging কাজে লাগে, ৭ দিনের জন্য সাইটসহ মুছবে না)
   await reloadNginx(cfg, log, dry);
 
   registry.remove(id);
-  log(`🗑️ সম্পূর্ণ মুছে ফেলা হয়েছে: ${site.slug}`);
+  log(`🗑️ Fully deleted: ${site.slug}`);
   return true;
 }
 

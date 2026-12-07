@@ -4,8 +4,8 @@ const path = require('path');
 const { atomicWriteFileSync } = require('./util');
 
 /**
- * সাইট রেজিস্ট্রি — data/registry.json
- * সিঙ্গেল প্রসেসে ইন-মেমরি, atomic ফাইল রাইট।
+ * Site registry — data/registry.json
+ * In-memory in a single process, atomic file writes.
  */
 class Registry {
   constructor(dataDir) {
